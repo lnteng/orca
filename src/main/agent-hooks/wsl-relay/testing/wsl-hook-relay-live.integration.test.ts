@@ -17,6 +17,7 @@ import { AgentHookServer } from '../../server/agent-hook-server'
 import { WslHookRelayManager } from '../wsl-hook-relay-manager'
 import { createManagedHookLocalFilesystem } from '../../installation/remote/testing/managed-hook-local-filesystem.test-fixture'
 import { codexHookService } from '../../../codex/hooks/installation/hook-service'
+import SyncDatabase from '../../../sqlite/sync-database'
 
 const BUNDLE_DIR = join(process.cwd(), 'out', 'relay', 'wsl')
 const BUNDLE_JS = join(BUNDLE_DIR, 'wsl-agent-hook-relay.js')
@@ -79,10 +80,16 @@ describe.skipIf(process.platform === 'win32')(
       const version = readFileSync(join(BUNDLE_DIR, '.version'), 'utf8').trim()
 
       orcaServer = new AgentHookServer()
-      const events: { paneKey: string; payload: unknown; connectionId: string | null }[] = []
+      const events: {
+        paneKey: string
+        payload: unknown
+        connectionId: string | null
+        hookEventName?: string
+      }[] = []
       orcaServer.setListener((event) => {
         events.push({
           paneKey: event.paneKey,
+          hookEventName: event.hookEventName,
           payload: event.payload,
           connectionId: event.connectionId
         })
@@ -210,6 +217,68 @@ describe.skipIf(process.platform === 'win32')(
         () => {
           const done = events.find((e) => (e.payload as { state?: string }).state === 'done')
           expect(done).toBeTruthy()
+        },
+        { timeout: 10_000 }
+      )
+
+      const transcriptPath = join(codexHome, 'sessions', '2026', '12', '01', 'rollout.jsonl')
+      mkdirSync(join(codexHome, 'sessions', '2026', '12', '01'), { recursive: true })
+      writeFileSync(
+        transcriptPath,
+        `${JSON.stringify({
+          type: 'session_meta',
+          payload: { id: 'goal-session', source: 'cli' }
+        })}\n`
+      )
+      const database = new SyncDatabase(join(codexHome, 'goals_1.sqlite'))
+      database.exec(
+        "CREATE TABLE thread_goals (thread_id TEXT PRIMARY KEY, status TEXT); INSERT INTO thread_goals VALUES ('goal-session', 'active')"
+      )
+      database.close()
+      const goalPaneKey = `tab-goal:${LEAF}`
+      const postCodex = (hookEventName: string) =>
+        fetch(`http://127.0.0.1:${port}/hook/codex`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Orca-Agent-Hook-Token': token ?? '' },
+          body: JSON.stringify({
+            paneKey: goalPaneKey,
+            tabId: 'tab-goal',
+            env: 'remote',
+            version: '1',
+            payload: {
+              hook_event_name: hookEventName,
+              session_id: 'goal-session',
+              transcript_path: transcriptPath,
+              prompt: 'finish goal'
+            }
+          })
+        })
+      expect((await postCodex('UserPromptSubmit')).status).toBe(204)
+      expect((await postCodex('Stop')).status).toBe(204)
+      await vi.waitFor(
+        () => {
+          const latest = events.findLast((event) => event.paneKey === goalPaneKey)
+          expect(latest).toMatchObject({
+            hookEventName: 'Stop',
+            payload: { agentType: 'codex', state: 'working' }
+          })
+        },
+        { timeout: 10_000 }
+      )
+      const completedDatabase = new SyncDatabase(join(codexHome, 'goals_1.sqlite'))
+      completedDatabase.exec(
+        "UPDATE thread_goals SET status = 'complete' WHERE thread_id = 'goal-session'"
+      )
+      completedDatabase.close()
+      expect((await postCodex('Stop')).status).toBe(204)
+      await vi.waitFor(
+        () => {
+          const latest = events.findLast((event) => event.paneKey === goalPaneKey)
+          expect(latest?.payload).toMatchObject({
+            agentType: 'codex',
+            state: 'done',
+            mainAgent: { outcome: 'success' }
+          })
         },
         { timeout: 10_000 }
       )

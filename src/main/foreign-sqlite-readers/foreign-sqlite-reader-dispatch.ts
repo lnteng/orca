@@ -5,10 +5,12 @@ import type {
 import { readCursorProfile } from './readers/cursor-profile'
 import { readOpenCodeBinderSessions } from './readers/opencode-binder-sessions'
 import { readOpenCodePromptFailure } from './readers/opencode-prompt-failure'
+import type { CodexGoalReadResult } from '../../shared/codex-thread-goal-status'
 
 /** Structured-clone requests may carry unknown kinds despite the static type. */
 export function handleForeignSqliteReaderRequest(
-  request: ForeignSqliteReaderRequest
+  request: ForeignSqliteReaderRequest,
+  readGoal?: (dbPath: string, sessionId: string) => CodexGoalReadResult
 ): ForeignSqliteReaderResponse {
   // Destructuring here preserves request narrowing through kind and exhaustiveness at never.
   const { id, kind } = request
@@ -20,6 +22,12 @@ export function handleForeignSqliteReaderRequest(
         return { id, ok: true, value: readOpenCodeBinderSessions(request.dbPath, request.cursor) }
       case 'openCodePromptFailure':
         return { id, ok: true, value: readOpenCodePromptFailure(request) }
+      case 'codexGoalStatus':
+        return {
+          id,
+          ok: true,
+          value: readGoal?.(request.dbPath, request.sessionId) ?? { status: 'error' }
+        }
     }
     return unknownKind(id, kind)
   } catch (err) {

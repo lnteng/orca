@@ -2310,6 +2310,18 @@
     "liveTerminals_one": "{{count}} live terminal will reconnect after restart.",
     "liveTerminals_other": "{{count}} live terminals will reconnect after restart."
   },
+  "localTokenUsage": {
+    "allTime": "All",
+    "description": "This computer’s enabled local log trackers only. Calendar days; 7d includes today. Cached tokens are not counted twice.",
+    "enable": "Click to enable usage tracking in Stats & Usage.",
+    "error": "Some logs could not be read. Previous totals may be outdated.",
+    "last7Days": "7d",
+    "loading": "Reading local usage…",
+    "refresh": "(logs refresh about every 5 minutes)",
+    "title": "Local tokens",
+    "today": "Today",
+    "unit": "Tokens"
+  },
   "menu": {
     "about": "About Orca",
     "hide": "Hide Orca",

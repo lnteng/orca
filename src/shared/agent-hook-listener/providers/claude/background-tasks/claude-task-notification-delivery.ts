@@ -57,7 +57,10 @@ export function trackClaudeTaskNotificationDelivery(
       settleClaudeTaskNotification(tasks, notification.taskId)
     }
     return knownTask || continuesWakeupTurn
-  } else if ((eventName === 'Stop' || eventName === 'StopFailure') && inventory.present) {
+  } else if (
+    inventory.present &&
+    (eventName === 'Stop' || eventName === 'StopFailure' || eventName === 'SubagentStop')
+  ) {
     if (inventory.runningAgentWaitIds.length > 0) {
       tasks ??= new Map()
       state.claudeLaunchedBackgroundTasksByPaneKey.set(paneKey, tasks)

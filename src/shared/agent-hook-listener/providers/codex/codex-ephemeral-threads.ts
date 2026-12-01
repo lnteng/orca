@@ -1,5 +1,7 @@
+import { readJsonlFirstRecord, record } from './codex-rollout-jsonl-cursor'
 import type { AgentHookEventPayload } from '../../listener-event'
 import type { HookListenerState } from '../../listener-state'
+import { readFirstString } from '../../interactive-tool'
 import { readString } from '../../tool-input-preview'
 
 // Enough for any run of /side chats in one pane; the oldest ended long ago.
@@ -21,6 +23,16 @@ export function codexHookEventForEphemeralThread(
   eventName: unknown,
   hookPayload: Record<string, unknown>
 ): unknown {
+  const transcriptPath = readFirstString(hookPayload, ['transcript_path', 'transcriptPath'])
+  const metadata = transcriptPath ? record(readJsonlFirstRecord(transcriptPath)) : undefined
+  const transcriptSource = record(record(metadata?.payload)?.source)
+  if (
+    metadata?.type === 'session_meta' &&
+    record(transcriptSource?.subagent)?.other === 'guardian'
+  ) {
+    return undefined
+  }
+
   const sessionId = readString(hookPayload, 'session_id')
   if (!sessionId || readString(hookPayload, 'agent_id') || hookPayload.transcript_path !== null) {
     return eventName

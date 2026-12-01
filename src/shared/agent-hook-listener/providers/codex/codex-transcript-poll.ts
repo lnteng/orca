@@ -14,12 +14,13 @@ import { buildCodexChildDrivenStatusPayload } from './codex-events'
 import { getOrCreateCodexSubagentRoster, markCodexLeadTurnInterrupted } from './codex-state'
 
 /** Poll new host rollout records without replaying starting hooks; replay ended root turns as Stops skipped for internal subagents. */
-export function pollCodexTranscriptStatus(
+export async function pollCodexTranscriptStatus(
   state: HookListenerState,
   original: AgentHookEventPayload,
   body: unknown,
-  env: string
-): AgentHookEventPayload | undefined {
+  env: string,
+  prepareStop: (body: unknown) => Promise<unknown>
+): Promise<AgentHookEventPayload | undefined> {
   const roster = getOrCreateCodexSubagentRoster(state, original.paneKey)
   const transcript = state.codexSubagentTranscriptByPaneKey.get(original.paneKey)
   if (!transcript?.parent.filePath) {
@@ -60,7 +61,11 @@ export function pollCodexTranscriptStatus(
         transcript_path: transcript.parent.filePath
       }
     }
-    return normalizeHookPayload(state, 'codex', stop, env) ?? undefined
+    const prepared = await prepareStop(stop)
+    if (state.lastStatusByPaneKey.get(original.paneKey) !== original) {
+      return undefined
+    }
+    return normalizeHookPayload(state, 'codex', prepared, env) ?? undefined
   }
   if (!changed && !interrupted) {
     return original

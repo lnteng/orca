@@ -1,4 +1,16 @@
 {
+  "localTokenUsage": {
+    "title": "Local tokens",
+    "unit": "Tokens",
+    "today": "Today",
+    "last7Days": "7d",
+    "allTime": "All",
+    "description": "This computer’s enabled local log trackers only. Calendar days; 7d includes today. Cached tokens are not counted twice.",
+    "error": "Some logs could not be read. Previous totals may be outdated.",
+    "refresh": "(logs refresh about every 5 minutes)",
+    "loading": "Reading local usage…",
+    "enable": "Click to enable usage tracking in Stats & Usage."
+  },
   "agentLaunch": {
     "connectSsh": "Connect to this workspace’s SSH host, then try again.",
     "sshUnavailable": "Terminal launch is unavailable on this SSH host. Open a terminal in the workspace and start the agent there.",
@@ -9185,7 +9197,6 @@
           "4aa5085cd7": "Custom:",
           "c258cb96dc": "Choose notification sound",
           "2a2033c388": "Choose the alert Orca plays when a desktop notification is delivered.",
-          "b6fc369244": "A background terminal emits a bell character.",
           "e4b5e909ff": "When off, workspaces hidden by a Hide switch in the sidebar's Filters menu show no unread dot and send no notifications to this computer or your phone.",
           "55f901a59b": "A coding agent finishes and becomes idle.",
           "deff6d30da": "Native system notifications for background events.",
@@ -9201,7 +9212,6 @@
           "98d70fb261": "Custom notification sound could not be played",
           "c83b05a055": "Notifications are not supported on this system",
           "e1b1724793": "A coding agent asks for permission or has a question.",
-          "6bc7bd7b6e": "Terminal bell",
           "0acae1066d": "Agent task complete",
           "3b77513cd0": "Notify about hidden workspaces",
           "0b8141ed49": "Change custom file",

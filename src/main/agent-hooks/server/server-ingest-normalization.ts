@@ -20,6 +20,11 @@ import {
 } from '../../../shared/agent-hook-listener/opencode-session-registry'
 import type { EnrichedAgentHookEventPayload, NormalizedLocalHook } from './server-types'
 import { AgentHookServerTmuxStatus } from './server-tmux-status'
+import {
+  isCodexGoalStop,
+  prepareCodexGoalHookBody
+} from '../../../shared/agent-hook-listener/providers/codex/codex-goal-hook-body'
+import { readCodexThreadGoalStatus } from '../../foreign-sqlite-readers/foreign-sqlite-reader-spawn'
 import { getClaudeObservedConfigDirs } from '../../claude-accounts/profiles/routing/claude-profile-installed-router'
 
 export abstract class AgentHookServerIngestNormalization extends AgentHookServerTmuxStatus {
@@ -178,24 +183,30 @@ export abstract class AgentHookServerIngestNormalization extends AgentHookServer
 
   // Spool records are durable replay evidence, not a live observation.
   protected ingestSpoolRecord(record: SpoolRecord, answerBy?: number): Promise<void> | void {
-    if (!isAgentHookSource(record.source)) {
+    const source = record.source
+    if (!isAgentHookSource(source)) {
       return
     }
     const token = this.token
     const statusHookGeneration = this.statusHookGeneration
-    const apply = () => {
-      if (
-        !this.statusHooksEnabled ||
-        this.token !== token ||
-        this.statusHookGeneration !== statusHookGeneration
-      ) {
-        throw new Error('Status hook spool replay interrupted')
+    const admit = (body: unknown): Promise<void> | void => {
+      const apply = () => {
+        if (
+          !this.statusHooksEnabled ||
+          this.token !== token ||
+          this.statusHookGeneration !== statusHookGeneration
+        ) {
+          throw new Error('Status hook spool replay interrupted')
+        }
+        this.applySpoolHook(record, body)
       }
-      this.applySpoolHook(record, body)
+      const pending = this.checkHookOwner(source, body, answerBy)
+      return pending ? pending.then(apply) : apply()
     }
     const body = this.normalizeHookBodyPaneKeyAlias(buildSpoolHookBody(record))
-    const pending = this.checkHookOwner(record.source, body, answerBy)
-    return pending ? pending.then(apply) : apply()
+    return isCodexGoalStop(source, body)
+      ? prepareCodexGoalHookBody(source, body, readCodexThreadGoalStatus).then(admit)
+      : admit(body)
   }
 
   private applySpoolHook(record: SpoolRecord, body: unknown): void {

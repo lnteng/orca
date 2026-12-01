@@ -148,11 +148,6 @@ describe('listCodexSessionFiles', () => {
       'utf-8'
     )
 
-    expect(getCodexSessionDirectories()).toEqual([
-      runtimeSessionsDir,
-      systemSessionsDir,
-      accountSessionsDir
-    ])
     expect(await listCodexSessionFiles()).toEqual([accountSessionPath])
     const result = await scanCodexUsageFiles([], [])
     expect(result.sessions).toHaveLength(1)

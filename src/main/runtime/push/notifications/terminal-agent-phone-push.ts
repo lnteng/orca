@@ -11,6 +11,7 @@ import {
 } from '../../../../shared/orchestration/workers/dispatched-worker-attention'
 import { reserveNotificationCooldown } from '../../../../shared/notifications/notification-burst-cooldown'
 import { isNotificationSourceEnabled } from '../../../../shared/notifications/notification-source-gate'
+import { getDefaultNotificationSettings } from '../../../../shared/notifications/notification-settings-defaults'
 import type {
   NotificationDispatchRequest,
   NotificationSettings
@@ -24,6 +25,7 @@ export type TerminalAgentWorkspaceLabels = { repoLabel?: string; worktreeLabel?:
 type PaneNews = {
   worktreeId: string
   event: MobileNotificationDispatchEvent
+  activity: Pick<NotificationDispatchRequest, 'agentTurnOutcome' | 'agentMainState'>
 }
 
 export type TerminalAgentPhonePushDeps = {
@@ -48,11 +50,15 @@ export class TerminalAgentPhonePush {
   private readonly turnNews: TerminalAgentTurnNews<PaneNews>
 
   constructor(private readonly deps: TerminalAgentPhonePushDeps) {
-    this.turnNews = new TerminalAgentTurnNews({
+    this.turnNews = new TerminalAgentTurnNews<PaneNews>({
       readHookRow: (paneKey) => deps.readHookRow(paneKey),
       prepare: ({ paneKey, worktreeId, row }) => ({
         worktreeId,
-        event: this.buildEvent(worktreeId, paneKey, row)
+        event: this.buildEvent(worktreeId, paneKey, row),
+        activity: {
+          agentMainState: row.mainAgent?.state,
+          agentTurnOutcome: agentMainAgentVerdict(row) ?? undefined
+        }
       }),
       deliver: (news) => this.send(news),
       setTimer: (run, delayMs) => deps.setTimer(run, delayMs)
@@ -117,10 +123,14 @@ export class TerminalAgentPhonePush {
     ) {
       return
     }
-    const settings = this.deps.readNotificationSettings()
+    const settings = this.deps.readNotificationSettings() ?? getDefaultNotificationSettings()
     // The window's own fan-out gates the phone on these same preferences.
-    const desktopAllowed =
-      !settings || isNotificationSourceEnabled(settings, news.event.source, news.event.agentState)
+    const desktopAllowed = isNotificationSourceEnabled(
+      settings,
+      news.event.source,
+      news.event.agentState,
+      news.activity
+    )
     const now = this.deps.now()
     const burstKey = JSON.stringify([desktopAllowed, news.event.agentState, news.worktreeId])
     if (!reserveNotificationCooldown(this.recentDispatches, burstKey, now)) {

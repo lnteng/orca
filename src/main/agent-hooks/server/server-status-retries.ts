@@ -1,5 +1,7 @@
 import { ClaudeHelperKillPoller } from '../../../shared/agent-hook-listener/providers/claude/transcripts/claude-helper-kill-poller'
 import { pollCodexTranscriptStatus } from '../../../shared/agent-hook-listener/providers/codex/codex-transcript-poll'
+import { prepareCodexGoalHookBody } from '../../../shared/agent-hook-listener/providers/codex/codex-goal-hook-body'
+import { readCodexThreadGoalStatus } from '../../foreign-sqlite-readers/foreign-sqlite-reader-spawn'
 import { normalizeHookPayload } from '../../../shared/agent-hook-listener/normalization/normalize-hook-payload'
 import {
   hasPendingAgentResultText,
@@ -44,7 +46,11 @@ export abstract class AgentHookServerStatusRetries extends AgentHookServerStatus
 
   private readonly transcriptPollScheduler = new AgentTranscriptPollScheduler<TranscriptPoll>(
     CODEX_SUBAGENT_POLL_MS,
-    (paneKey, poll) => this.runTranscriptPoll(paneKey, poll)
+    (paneKey, poll) => {
+      void this.runTranscriptPoll(paneKey, poll).catch((error) =>
+        console.error('[agent-hooks] transcript poll failed:', error)
+      )
+    }
   )
 
   protected applyObservedLocalHook(
@@ -155,7 +161,7 @@ export abstract class AgentHookServerStatusRetries extends AgentHookServerStatus
     }
   }
 
-  private runTranscriptPoll(paneKey: string, poll: TranscriptPoll): void {
+  private async runTranscriptPoll(paneKey: string, poll: TranscriptPoll): Promise<void> {
     const { source, body, original } = poll
     // Recheck ownership at callback time; newer events supersede this payload even if children remain.
     if (
@@ -168,9 +174,15 @@ export abstract class AgentHookServerStatusRetries extends AgentHookServerStatus
     const logOffset = source === 'muse' ? museLogOffset(this.state, paneKey) : undefined
     const normalized =
       source === 'codex'
-        ? pollCodexTranscriptStatus(this.state, original, body, this.env)
+        ? await pollCodexTranscriptStatus(this.state, original, body, this.env, (stop) =>
+            prepareCodexGoalHookBody('codex', stop, readCodexThreadGoalStatus)
+          )
         : normalizeHookPayload(this.state, source, body, this.env)
     if (!normalized) {
+      return
+    }
+    const current = this.state.lastStatusByPaneKey.get(original.paneKey)
+    if (current !== original && current !== normalized) {
       return
     }
     const update = transcriptPollUpdate(source, original, normalized)
@@ -204,8 +216,9 @@ export abstract class AgentHookServerStatusRetries extends AgentHookServerStatus
         void discovery
           .then(() => {
             if (this.server) {
-              this.applyAssistantMessageRetry(source, body, original, 1, true)
+              return this.applyAssistantMessageRetry(source, body, original, 1, true)
             }
+            return undefined
           })
           .catch((err) => {
             console.error('[agent-hooks] Grok result discovery failed:', err)
@@ -213,10 +226,10 @@ export abstract class AgentHookServerStatusRetries extends AgentHookServerStatus
         return
       }
     }
-    const timer = setTimeout(() => {
+    const timer = setTimeout(async () => {
       try {
         this.assistantMessageRetryTimers.delete(original.paneKey)
-        this.applyAssistantMessageRetry(source, body, original, attempt + 1, discoveryReady)
+        await this.applyAssistantMessageRetry(source, body, original, attempt + 1, discoveryReady)
       } catch (err) {
         console.error('[agent-hooks] assistant message retry failed:', err)
       }
@@ -227,13 +240,14 @@ export abstract class AgentHookServerStatusRetries extends AgentHookServerStatus
     }
   }
 
-  protected applyAssistantMessageRetry(
+  protected async applyAssistantMessageRetry(
     source: AgentHookSource,
     body: unknown,
     original: EnrichedAgentHookEventPayload,
     nextAttempt: number,
     requireExactOriginal: boolean
-  ): void {
+  ): Promise<void> {
+    const prepared = await prepareCodexGoalHookBody(source, body, readCodexThreadGoalStatus)
     const current = this.state.lastStatusByPaneKey.get(original.paneKey) as
       | EnrichedAgentHookEventPayload
       | undefined
@@ -246,7 +260,7 @@ export abstract class AgentHookServerStatusRetries extends AgentHookServerStatus
     ) {
       return
     }
-    const normalized = this.normalizeLocalHookPayload(source, body)
+    const normalized = this.normalizeLocalHookPayload(source, prepared)
     if (!normalized.event?.payload.lastAssistantMessage) {
       this.scheduleAssistantMessageRetry(source, body, original, nextAttempt, requireExactOriginal)
       return

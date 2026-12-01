@@ -1,5 +1,7 @@
 import { ClaudeHelperKillPoller } from '../../../shared/agent-hook-listener/providers/claude/transcripts/claude-helper-kill-poller'
 import { pollCodexTranscriptStatus } from '../../../shared/agent-hook-listener/providers/codex/codex-transcript-poll'
+import { prepareCodexGoalHookBody } from '../../../shared/agent-hook-listener/providers/codex/codex-goal-hook-body'
+import { readCodexThreadGoalStatus } from '../../../main/foreign-sqlite-readers/foreign-sqlite-reader-spawn'
 // Retry late transcript results against the same cached event; one owner cancels both timer families before cache teardown.
 import {
   hasPendingAgentResultText,
@@ -66,7 +68,11 @@ export class AgentHookResultRetryScheduler {
     this.claudeOwedNotificationExpiry = new ClaudeOwedNotificationExpiryTimers(host.state)
     this.transcriptPollScheduler = new AgentTranscriptPollScheduler(
       CODEX_SUBAGENT_POLL_MS,
-      (paneKey, poll) => this.runTranscriptPoll(paneKey, poll)
+      (paneKey, poll) => {
+        void this.runTranscriptPoll(paneKey, poll).catch((error) =>
+          process.stderr.write(`[relay-hook-server] transcript poll failed: ${String(error)}\n`)
+        )
+      }
     )
   }
 
@@ -166,7 +172,7 @@ export class AgentHookResultRetryScheduler {
     }
   }
 
-  private runTranscriptPoll(paneKey: string, poll: TranscriptPoll): void {
+  private async runTranscriptPoll(paneKey: string, poll: TranscriptPoll): Promise<void> {
     const { source, body, original, env, version } = poll
     // Keep the identity check at callback time: a newer event supersedes this
     // payload even when its pane still has transcript children.
@@ -180,9 +186,15 @@ export class AgentHookResultRetryScheduler {
     const logOffset = source === 'muse' ? museLogOffset(this.host.state, paneKey) : undefined
     const event =
       source === 'codex'
-        ? pollCodexTranscriptStatus(this.host.state, original, body, this.host.env)
+        ? await pollCodexTranscriptStatus(this.host.state, original, body, this.host.env, (stop) =>
+            prepareCodexGoalHookBody('codex', stop, readCodexThreadGoalStatus)
+          )
         : normalizeHookPayload(this.host.state, source, body, this.host.env)
     if (!event) {
+      return
+    }
+    const current = this.host.state.lastStatusByPaneKey.get(original.paneKey)
+    if (current !== original && current !== event) {
       return
     }
     const update = transcriptPollUpdate(source, original, event)
@@ -219,8 +231,9 @@ export class AgentHookResultRetryScheduler {
         void discovery
           .then(() => {
             if (this.host.isListening()) {
-              this.applyAssistantMessageRetry(source, body, original, env, version, 1, true)
+              return this.applyAssistantMessageRetry(source, body, original, env, version, 1, true)
             }
+            return undefined
           })
           .catch((err) => {
             process.stderr.write(
@@ -230,10 +243,10 @@ export class AgentHookResultRetryScheduler {
         return
       }
     }
-    const timer = setTimeout(() => {
+    const timer = setTimeout(async () => {
       try {
         this.assistantMessageRetryTimers.delete(original.paneKey)
-        this.applyAssistantMessageRetry(
+        await this.applyAssistantMessageRetry(
           source,
           body,
           original,
@@ -254,7 +267,7 @@ export class AgentHookResultRetryScheduler {
     }
   }
 
-  private applyAssistantMessageRetry(
+  private async applyAssistantMessageRetry(
     source: AgentHookSource,
     body: unknown,
     original: AgentHookEventPayload,
@@ -262,7 +275,8 @@ export class AgentHookResultRetryScheduler {
     version: string | undefined,
     nextAttempt: number,
     requireExactOriginal: boolean
-  ): void {
+  ): Promise<void> {
+    const prepared = await prepareCodexGoalHookBody(source, body, readCodexThreadGoalStatus)
     const current = this.host.state.lastStatusByPaneKey.get(original.paneKey)
     if (
       !current ||
@@ -273,7 +287,7 @@ export class AgentHookResultRetryScheduler {
     ) {
       return
     }
-    const event = normalizeHookPayload(this.host.state, source, body, this.host.env)
+    const event = normalizeHookPayload(this.host.state, source, prepared, this.host.env)
     if (!event?.payload.lastAssistantMessage) {
       this.scheduleAssistantMessageRetry(
         source,

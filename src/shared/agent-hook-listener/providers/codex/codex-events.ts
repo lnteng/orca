@@ -25,6 +25,7 @@ import {
   codexTurnApprovalsAreAutoReviewed,
   reconcileCodexSubagentReviewer
 } from './codex-subagent-reviewer'
+import { readCodexGoalTurnState } from '../../../codex-thread-goal-status'
 import { readFirstString } from '../../interactive-tool'
 import type { HookListenerState } from '../../listener-state'
 import { resolvePrompt, resolveToolState } from '../../prompt-fields'
@@ -32,7 +33,6 @@ import { extractToolFields, isNewTurnEvent } from '../../provider-event-routing'
 import { readString } from '../../tool-input-preview'
 import { applyCodexSessionStart } from './codex-session-start'
 import {
-  codexHookEventState,
   codexMainAgentStatusForPayload,
   codexLeadOutcomeForEvent,
   getOrCreateCodexSubagentRoster,
@@ -42,6 +42,7 @@ import {
   setCodexMainAgentTurnState
 } from './codex-state'
 import { pendingCodexAsyncQuestion, trackCodexAsyncQuestions } from './codex-async-questions'
+import { codexHookEventState } from './codex-hook-event-state'
 
 export function buildCodexStatusPayload(
   state: HookListenerState,
@@ -274,6 +275,15 @@ export function normalizeCodexEvent(
   const transcript = state.codexSubagentTranscriptByPaneKey.get(paneKey)
   const turnId = readString(hookPayload, 'turn_id')
   const sessionId = readString(hookPayload, 'session_id')
+  const stoppedSameTurn =
+    previousLead?.state === 'done' &&
+    (mainAgentTurnInterrupted(previousLead) || previousLead.outcome === 'superseded') &&
+    (turnId === undefined || turnId === previousLead.turnId)
+  const goalTurnState =
+    eventName === 'Stop' && !stoppedSameTurn
+      ? readCodexGoalTurnState(hookPayload['orca_goal_status'])
+      : undefined
+  const goalState = leadState === 'waiting' ? leadState : (goalTurnState?.state ?? leadState)
   // Why: Codex fires no Stop for a failed turn, so a Stop for one is the rollout's end replayed.
   const failedTurn =
     eventName === 'Stop' &&
@@ -282,7 +292,7 @@ export function normalizeCodexEvent(
     codexTranscriptTurnEnd(transcript, turnId) === 'failed'
   const startsTurn = activityEventName === 'UserPromptSubmit'
   const record = setCodexMainAgentTurnState(state, paneKey, {
-    state: leadState,
+    state: goalState,
     ...(startsTurn &&
     ((turnId && turnId !== previousLead?.turnId) ||
       (sessionId && sessionId !== previousLead?.sessionId))
@@ -290,7 +300,9 @@ export function normalizeCodexEvent(
       : {}),
     ...(failedTurn
       ? { outcome: 'failure' as const }
-      : codexLeadOutcomeForEvent(eventName, previousLead, leadState)),
+      : goalTurnState?.outcome
+        ? { outcome: goalTurnState.outcome }
+        : codexLeadOutcomeForEvent(eventName, previousLead, goalState)),
     model:
       normalizeOptionalField(hookPayload['model'], AGENT_MODEL_MAX_LENGTH) ??
       (eventName === 'SessionStart' ? undefined : previousLead?.model),

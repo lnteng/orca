@@ -40,6 +40,7 @@ import { useStatusBarController } from './composition/use-status-bar-controller'
 import { isOwnerNotSetUpPlaceholder } from './usage/owner-usage-rate-limits'
 import { StatusBarVisibilityMenu } from './composition/StatusBarVisibilityMenu'
 import { isPairedWebClientWindow } from '@/app-shell/chrome/desktop-window-chrome'
+import { LocalTokenUsageStatusSegment } from './LocalTokenUsageStatusSegment'
 
 const PetStatusSegment = lazyWithRetry(() =>
   import('./PetStatusSegment').then((module) => ({ default: module.PetStatusSegment }))
@@ -147,6 +148,18 @@ export function StatusBarSurface({
         data-overflowing={overflowing}
       >
         <div ref={usageRef} className="flex shrink-0 items-center gap-3">
+          {!isEmptyUsageState && hasVisibleUsageMeters && unitLabelState !== 'absent' ? (
+            <UsageUnitLabel
+              collapsed={unitLabelState === 'collapsed'}
+              display={usagePercentageDisplay}
+            />
+          ) : null}
+          {!isPairedWebClientWindow() ? (
+            <LocalTokenUsageStatusSegment
+              compact={usageTightestOnly}
+              onOpenStats={handleUsageDetails}
+            />
+          ) : null}
           {isEmptyUsageState ? (
             showEmptyUsageCta ? (
               <StatusBarUsageEmptyCta remoteOwner={remoteOwner} />
@@ -164,12 +177,6 @@ export function StatusBarSurface({
                     className="inline-flex items-center gap-3 rounded px-1 py-0.5 hover:bg-accent/70"
                     aria-label={t('auto.components.status.bar.UsageRosterPanel.title', 'Usage')}
                   >
-                    {unitLabelState !== 'absent' ? (
-                      <UsageUnitLabel
-                        collapsed={unitLabelState === 'collapsed'}
-                        display={usagePercentageDisplay}
-                      />
-                    ) : null}
                     {rosterProviders.map((p) => (
                       // Why: collapsed chips leave the row but stay measurable, so the density hook can bring them back.
                       <span

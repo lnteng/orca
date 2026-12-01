@@ -3,6 +3,8 @@ import {
   type RelayHookAdmissionOptions
 } from '../status/agent-hook-event-admission'
 import { admitRelayOpenCodeTui } from './agent-hook-request'
+import { prepareCodexGoalHookBody } from '../../../shared/agent-hook-listener/providers/codex/codex-goal-hook-body'
+import { readCodexThreadGoalStatus } from '../../../main/foreign-sqlite-readers/foreign-sqlite-reader-spawn'
 import { checkHookOwnerPresence } from '../../../shared/agent-hook-listener/presence/agent-hook-owner-presence'
 import type { HookRootEvidenceReader } from '../../../shared/agent-hook-listener/presence/hook-process-root-evidence'
 import { normalizeHookPayload } from '../../../shared/agent-hook-listener/normalization/normalize-hook-payload'
@@ -40,16 +42,20 @@ type RelayHookSpoolHost = {
   getAgentLaunchToken: (paneKey: string) => string | undefined
 }
 
-export function ingestRelayHookSpoolRecord(
+export async function ingestRelayHookSpoolRecord(
   record: SpoolRecord,
   state: HookListenerState,
   env: string,
   host: RelayHookSpoolHost
-): Promise<void> | void {
+): Promise<void> {
   if (!isAgentHookSource(record.source)) {
     return
   }
-  const body = buildSpoolHookBody(record)
+  const body = await prepareCodexGoalHookBody(
+    record.source,
+    buildSpoolHookBody(record),
+    readCodexThreadGoalStatus
+  )
   const source = record.source
   const apply = () => {
     if (host.isCurrent && !host.isCurrent()) {

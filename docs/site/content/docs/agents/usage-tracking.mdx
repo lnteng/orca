@@ -50,6 +50,14 @@ Rows without live numbers show a short status instead: **Loading usage…**, **n
 
 On the companion app, open the host **Accounts** screen for the same switcher/usage readout. When Codex has earned **rate-limit reset** credits, spend one from that screen (see [Mobile companion](/docs/mobile)).
 
+## Local token totals
+
+The desktop status bar shows **Tokens** after the **Used** caption: **Today**, **7d** (including today), and **All** recorded history. These totals use local calendar days and all local workspaces, independently of the Stats page's range and workspace filters. At narrow widths, only today's total stays inline; hover for all three exact totals or click to open **Settings → Stats & Usage**.
+
+Enable the local usage trackers for Claude, Codex, OpenCode, or Muse in Stats & Usage. Disabled trackers do not scan or contribute to the combined total. Codex scanning includes the system home, Orca-managed homes, `~/.codex-ark`, and an existing `CODEX_HOME` sessions directory. Existing deduplication prevents copied sessions from counting the same usage twice.
+
+Logs refresh about every five minutes. Missing logs cannot be reconstructed; read failures mark previously displayed totals as potentially outdated. Cached and reasoning subsets are not added again when they are already included in the provider's total. This is recorded token consumption, not an account quota percentage or a provider bill.
+
 ## Estimated cost (Stats)
 
 The Stats breakdown may show **estimated cost** for known model families (including Claude 5-class and Codex GPT-5.6 rows). Rows marked **• inferred pricing** use Orca’s local price table, not a live bill from the provider. Prefer the provider console for authoritative spend.

@@ -21,10 +21,18 @@ type OpenCodePromptFailureRequest = OpenCodePromptFailureQuery & {
   kind: 'openCodePromptFailure'
 }
 
+type CodexGoalStatusRequest = {
+  id: number
+  kind: 'codexGoalStatus'
+  dbPath: string
+  sessionId: string
+}
+
 export type ForeignSqliteReaderRequest =
   | CursorProfileRequest
   | OpenCodeBinderSessionsRequest
   | OpenCodePromptFailureRequest
+  | CodexGoalStatusRequest
 
 export type ForeignSqliteReaderKind = ForeignSqliteReaderRequest['kind']
 

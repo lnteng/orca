@@ -55,7 +55,7 @@ export function normalizeNotificationSettings(value: unknown): NotificationSetti
       candidate.agentNeedsInput,
       booleanOr(candidate.agentTaskComplete, defaults.agentNeedsInput)
     ),
-    terminalBell: booleanOr(candidate.terminalBell, defaults.terminalBell),
+    terminalBell: false,
     suppressWhenFocused: booleanOr(candidate.suppressWhenFocused, defaults.suppressWhenFocused),
     customSoundId,
     customSoundPath:

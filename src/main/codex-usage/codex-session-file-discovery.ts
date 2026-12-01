@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { existsSync } from 'node:fs'
 import { realpath, readdir, stat } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import {
   getOrcaManagedCodexHomePath,
   getSystemCodexHomePath
@@ -68,11 +69,15 @@ export function getCodexSessionsDirectory(): string {
 }
 
 export function getCodexSessionDirectories(): string[] {
+  const additionalHomes = [join(homedir(), '.codex-ark'), process.env.CODEX_HOME].filter(
+    (home): home is string => Boolean(home)
+  )
   // Include runtime, system and account homes to avoid undercounting multi-account usage.
   return [
     getCodexSessionsDirectory(),
     join(getSystemCodexHomePath(), 'sessions'),
-    ...getCodexAccountHomeSessionDirectories()
+    ...getCodexAccountHomeSessionDirectories(),
+    ...additionalHomes.map((home) => join(home, 'sessions'))
   ].filter((dirPath, index, allDirPaths) => allDirPaths.indexOf(dirPath) === index)
 }
 

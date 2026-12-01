@@ -1,4 +1,7 @@
 import { existsSync } from 'node:fs'
+import type { CodexGoalReadResult } from '../../shared/codex-thread-goal-status'
+import type { AgentHookSource } from '../../shared/agent-hook-listener/transport/agent-hook-relay'
+import { prepareCodexGoalHookBody as prepareGoalBody } from '../../shared/agent-hook-listener/providers/codex/codex-goal-hook-body'
 import { stat } from 'node:fs/promises'
 import type { Worker } from 'node:worker_threads'
 import { spawnWorkerThread } from '../worker-threads/worker-thread-spawn'
@@ -12,7 +15,12 @@ import type {
   OpenCodePromptFailureResult
 } from './opencode-prompt-failure-result'
 
+declare const __ORCA_FOREIGN_SQLITE_READER_SOURCE__: string
+
 function defaultWorkerFactory(): Worker {
+  if (typeof __ORCA_FOREIGN_SQLITE_READER_SOURCE__ === 'string') {
+    return spawnWorkerThread(__ORCA_FOREIGN_SQLITE_READER_SOURCE__, { eval: true })
+  }
   const workerPath = resolveForeignSqliteReaderEntryPath(currentWorkerEntryLayout(__dirname))
   if (!existsSync(workerPath)) {
     throw new Error(`Foreign SQLite reader entry not found: ${workerPath}`)
@@ -29,6 +37,17 @@ function getSharedClient(): ForeignSqliteReaderClient {
 
 export function readCursorDesktopProfile(dbPath: string): Promise<CursorDesktopProfileReadResult> {
   return getSharedClient().readCursorProfile(dbPath)
+}
+
+export function readCodexThreadGoalStatus(
+  dbPath: string,
+  sessionId: string
+): Promise<CodexGoalReadResult> {
+  return getSharedClient().readCodexGoalStatus(dbPath, sessionId)
+}
+
+export function prepareCodexGoal(source: AgentHookSource, body: unknown): Promise<unknown> {
+  return prepareGoalBody(source, body, readCodexThreadGoalStatus)
 }
 
 export function readOpenCodePromptFailure(

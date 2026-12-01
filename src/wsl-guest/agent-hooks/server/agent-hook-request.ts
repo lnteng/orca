@@ -1,4 +1,6 @@
 import { checkHookOwnerPresence } from '../../../shared/agent-hook-listener/presence/agent-hook-owner-presence'
+import { prepareCodexGoalHookBody } from '../../../shared/agent-hook-listener/providers/codex/codex-goal-hook-body'
+import { readCodexThreadGoalStatus } from '../../../main/foreign-sqlite-readers/foreign-sqlite-reader-spawn'
 import type { HookRootEvidenceReader } from '../../../shared/agent-hook-listener/presence/hook-process-root-evidence'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { HOOK_REQUEST_SLOWLORIS_MS } from '../../../shared/agent-hook-listener/listener-limits'
@@ -83,7 +85,11 @@ export async function handleRelayHookRequest(
       res.end()
       return
     }
-    const hookBody = mergeAgentHookRequestHeaders(body, req.headers)
+    const hookBody = await prepareCodexGoalHookBody(
+      source,
+      mergeAgentHookRequestHeaders(body, req.headers),
+      readCodexThreadGoalStatus
+    )
     if (await options.ingestTmuxHook?.(source, hookBody)) {
       res.writeHead(204)
       res.end()

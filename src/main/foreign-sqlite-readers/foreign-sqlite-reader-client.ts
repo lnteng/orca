@@ -1,4 +1,5 @@
 import type { WorkerThreadFactory } from '../worker-threads/worker-thread-transport'
+import type { CodexGoalReadResult } from '../../shared/codex-thread-goal-status'
 import { WorkerThreadRequestQueue } from '../worker-threads/worker-thread-request-queue'
 import {
   cursorProfileReadFailure,
@@ -26,6 +27,7 @@ import {
 // Foreign SQLite opens can block on WAL rebuilds; isolate each reader so slow databases cannot stall main or peers.
 
 const READ_TIMEOUT_MS: Record<ForeignSqliteReaderKind, number> = {
+  codexGoalStatus: 2_000,
   // Allow margin beyond observed 4–6s WAL-index rebuilds.
   cursorProfile: 10_000,
   openCodeBinderSessions: 60_000,
@@ -33,6 +35,7 @@ const READ_TIMEOUT_MS: Record<ForeignSqliteReaderKind, number> = {
 }
 // Keep workers alive across poll intervals to avoid spawning on every round.
 const DEFAULT_IDLE_TEARDOWN_MS: Record<ForeignSqliteReaderKind, number> = {
+  codexGoalStatus: 30_000,
   cursorProfile: 30_000,
   // The binder polls once per minute.
   openCodeBinderSessions: 120_000,
@@ -128,6 +131,7 @@ export class ForeignSqliteReaderLane<T> {
 }
 
 export class ForeignSqliteReaderClient {
+  private readonly codexGoalStatus: ForeignSqliteReaderLane<CodexGoalReadResult>
   private readonly cursorProfile: ForeignSqliteReaderLane<CursorDesktopProfileReadResult>
   private readonly openCodeBinderSessions: ForeignSqliteReaderLane<BinderSessionRow[]>
   private readonly openCodePromptFailure: ForeignSqliteReaderLane<OpenCodePromptFailureResult>
@@ -144,6 +148,24 @@ export class ForeignSqliteReaderClient {
       timeoutMs: options.timeoutMs ?? READ_TIMEOUT_MS[kind],
       idleTeardownMs: options.idleTeardownMs?.[kind] ?? DEFAULT_IDLE_TEARDOWN_MS[kind]
     })
+    this.codexGoalStatus = new ForeignSqliteReaderLane<CodexGoalReadResult>(
+      'codexGoalStatus',
+      (value) => {
+        if (typeof value !== 'object' || value === null || !('status' in value)) {
+          return null
+        }
+        if (value.status === 'missing' || value.status === 'error') {
+          return { status: value.status }
+        }
+        return value.status === 'ok' &&
+          'goalStatus' in value &&
+          typeof value.goalStatus === 'string'
+          ? { status: 'ok', goalStatus: value.goalStatus }
+          : null
+      },
+      () => ({ status: 'error' }),
+      settings('codexGoalStatus')
+    )
     this.cursorProfile = new ForeignSqliteReaderLane(
       'cursorProfile',
       parseCursorProfileReadResult,
@@ -184,6 +206,7 @@ export class ForeignSqliteReaderClient {
   }
 
   dispose(): void {
+    this.codexGoalStatus.dispose()
     this.cursorProfile.dispose()
     this.openCodeBinderSessions.dispose()
     this.openCodePromptFailure.dispose()
@@ -197,6 +220,15 @@ export class ForeignSqliteReaderClient {
       id,
       kind: 'openCodePromptFailure',
       ...query
+    }))
+  }
+
+  readCodexGoalStatus(dbPath: string, sessionId: string): Promise<CodexGoalReadResult> {
+    return this.codexGoalStatus.read(JSON.stringify([dbPath, sessionId]), (id) => ({
+      id,
+      kind: 'codexGoalStatus',
+      dbPath,
+      sessionId
     }))
   }
 }

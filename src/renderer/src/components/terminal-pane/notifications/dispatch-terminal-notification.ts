@@ -183,6 +183,7 @@ export function dispatchTerminalNotification(
     ? {
         agentType: agentStatus.agentType,
         agentState: agentStatus.state,
+        agentMainState: agentStatus.mainAgent?.state,
         agentPrompt: agentStatus.prompt,
         agentToolName: agentStatus.toolName,
         agentToolInput: agentStatus.toolInput,
