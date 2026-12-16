@@ -71,6 +71,8 @@ export function buildDefaultTerminalOptions(): ITerminalOptions & ITerminalInitO
     // Why: on macOS, non-US layouts rely on Option to compose characters like @ and €.
     macOptionIsMeta: false,
     macOptionClickForcesSelection: true,
+    // Keep plain drag selection working in mouse-tracking TUIs (Codex/Claude); wheel still scrolls and Option/Alt+click sends pointer events.
+    mouseEventsRequireAlt: true,
     drawBoldTextInBrightColors: true,
     scrollbar: {
       // Accept the slim scrollbar’s ~one-column gutter cost and enable overview ruler. The old v1.4.51 table corruption was the ZWJ width bug, now fixed by terminal-unicode-provider; composeActiveTerminalTheme hides the ruler border.

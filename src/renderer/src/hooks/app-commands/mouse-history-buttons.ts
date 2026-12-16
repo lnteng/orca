@@ -1,10 +1,6 @@
 import { useEffect } from 'react'
 import { BROWSER_ANNOTATE_SURFACE_ATTRIBUTE } from '@/components/browser-pane/annotate/palette/annotate-esc-ownership'
-import { canNavigateWorktreeHistory } from '@/app-shell/chrome/titlebar-worktree-history-controls'
-import { isModalBackdropShown } from '@/lib/overlay-interaction/visible-overlay'
-import { runBuiltInOrReplacement } from '@/lib/plugins/commands/plugin-command-replacements'
-import { selectWorktreeCreationSurfaceShown } from '@/lib/workspace/creation/worktree-creation-surface'
-import { useAppStore } from '@/store/index'
+import { cycleWorkspacePage } from '@/lib/workspace/tabs/cycle-workspace-page'
 
 export type MouseHistoryDirection = 'back' | 'forward'
 
@@ -101,24 +97,11 @@ export function installMouseHistoryButtons(
   }
 }
 
+/**
+ * Steps workspace page history on mouse Back/Forward side buttons (DOM buttons 3/4) when events
+ * reach the renderer (e.g., web client or platforms where main's before-mouse-event did not
+ * intercept them), preventing default browser navigation and avoiding worktree-history double-fire.
+ */
 export function useMouseHistoryButtons(): void {
-  useEffect(
-    () =>
-      installMouseHistoryButtons(window, (direction) => {
-        const store = useAppStore.getState()
-        if (
-          selectWorktreeCreationSurfaceShown(store) ||
-          !canNavigateWorktreeHistory(store) ||
-          isModalBackdropShown()
-        ) {
-          return
-        }
-        if (direction === 'back') {
-          runBuiltInOrReplacement('worktree.history.back', () => store.goBackWorktree())
-        } else {
-          runBuiltInOrReplacement('worktree.history.forward', () => store.goForwardWorktree())
-        }
-      }),
-    []
-  )
+  useEffect(() => installMouseHistoryButtons(window, cycleWorkspacePage), [])
 }

@@ -19,6 +19,7 @@ import {
   isNotificationSourceEnabled
 } from '../../shared/notifications/notification-source-gate'
 import { notificationDeliveryId } from '../../shared/notifications/notification-delivery-id'
+import { isAgentNeedsInputAlert } from '../../shared/notifications/mobile-push-alert'
 import { unscopeSharedFolderWorkspaceKey } from '../../shared/workspace/identity/shared-folder-workspace-id'
 
 type NativeNotificationReservation = {
@@ -70,11 +71,14 @@ export function createNotificationDeliveryService(
   const recentDesktopNotifications = new Map<string, number>()
   const recentMobileNotifications = new Map<string, number>()
 
-  // Keyed news is announced once by its producer, so only its own repeat may collapse it.
   const dedupeKeyFor = (request: NotificationDispatchRequest): string =>
     JSON.stringify([
       request.executionHost,
-      request.attentionKey ?? request.worktreeId ?? request.worktreeLabel ?? 'global'
+      request.attentionKey ??
+        request.notificationId ?? [
+          request.worktreeId ?? request.worktreeLabel ?? 'global',
+          isAgentNeedsInputAlert(request.source, request.agentState) ? 'needs-input' : 'completion'
+        ]
     ])
 
   const deliverNativeAndRecord = (
@@ -143,7 +147,8 @@ export function createNotificationDeliveryService(
       const desktopAllowed = isNotificationSourceEnabled(
         settings,
         request.source,
-        request.agentState
+        request.agentState,
+        request
       )
 
       let notificationOptions: ReturnType<typeof buildNotificationOptions> | undefined
@@ -248,7 +253,6 @@ export function createNotificationDeliveryService(
 
       // Explicit Settings tests bypass burst deduplication.
       if (request.source !== 'test') {
-        // Collapse unkeyed worktree events across sources; attention keys isolate their own repeats.
         if (
           !reserveNotificationCooldown(
             recentDesktopNotifications,

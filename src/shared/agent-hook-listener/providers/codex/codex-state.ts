@@ -1,7 +1,6 @@
 import type { AgentMainAgentStatus } from '../../../agent-status/lifecycle/main-agent-status'
 import type { ParsedAgentStatusPayload } from '../../../agent-status/contracts/agent-status-types'
-import { isAskUserQuestionTool } from '../../../agent-status/lifecycle/agent-question-answered-intent'
-import { CODEX_ASYNC_QUESTION_TOOL } from '../../../native-chat/input/questions/codex-async-question-input'
+import { codexLeadStateForHookEvent } from './codex-hook-event-state'
 import {
   continueMainAgentStatus,
   foldAgentLeadStatus,
@@ -184,49 +183,6 @@ export function markCodexLeadTurnInterrupted(state: HookListenerState, paneKey: 
   })
 }
 
-/** The root state a Codex hook event implies; auto-allowed request_user_input still blocks on PreToolUse (Codex 0.145+). */
-export function codexHookEventState(
-  eventName: unknown,
-  toolName: string | undefined
-): CodexLeadTurnState['state'] | undefined {
-  switch (eventName) {
-    case 'Stop':
-    case 'Interrupt':
-    case 'SessionStart':
-      return 'done'
-    case 'PermissionRequest':
-      return 'waiting'
-    case 'PreToolUse':
-      return isAskUserQuestionTool(toolName) ? 'waiting' : 'working'
-    case 'UserPromptSubmit':
-    case 'PostToolUse':
-      return 'working'
-    default:
-      return undefined
-  }
-}
-
-export function codexLeadStateForHookEvent(
-  eventName: string | undefined,
-  normalizedState?: ParsedAgentStatusPayload['state'],
-  toolName?: string,
-  hostLeadState?: AgentMainAgentStatus['state']
-): CodexLeadTurnState['state'] | undefined {
-  // Preserve execution-host reviewer ownership; event names alone would turn every relayed approval into waiting.
-  if (eventName === 'PermissionRequest' && normalizedState === 'working') {
-    return 'working'
-  }
-  // The execution host tracks Codex's async questions; its waiting lead outlasts the events around it.
-  // An approval can cover the question and the tool name outlive it, so trust it only without that lead.
-  if (
-    normalizedState === 'waiting' &&
-    (hostLeadState ? hostLeadState === 'waiting' : toolName === CODEX_ASYNC_QUESTION_TOOL)
-  ) {
-    return 'waiting'
-  }
-  return codexHookEventState(eventName, toolName)
-}
-
 /** Which children an unlabelled relayed poll may retire by omitting them. */
 export type CodexRemoteRosterAuthority = {
   /** Current relay connection session; a restarted guest rebuilds only part of its roster. */
@@ -286,20 +242,33 @@ export function reconcileRemoteCodexState(
       finishCodexSubagent(roster, agentId)
     }
   } else {
-    const leadState = codexLeadStateForHookEvent(
-      eventName,
-      payload.state,
-      payload.toolName,
-      payload.mainAgent?.state
-    )
+    const previousLead = state.codexLeadStateByPaneKey.get(paneKey)
+    const remoteStop =
+      eventName === 'Stop' &&
+      !mainAgentTurnInterrupted(previousLead) &&
+      previousLead?.outcome !== 'superseded'
+        ? payload.mainAgent
+        : undefined
+    const leadState =
+      remoteStop && remoteStop.state !== 'blocked'
+        ? remoteStop.state
+        : codexLeadStateForHookEvent(
+            eventName,
+            payload.state,
+            payload.toolName,
+            payload.mainAgent?.state
+          )
     if (eventName === 'SessionStart' || (eventName === 'Stop' && !payload.subagents)) {
       roster.clear()
     }
     if (leadState) {
-      const previousLead = state.codexLeadStateByPaneKey.get(paneKey)
       setCodexMainAgentTurnState(state, paneKey, {
         state: leadState,
         ...codexLeadOutcomeForEvent(eventName, previousLead, leadState),
+        ...(remoteStop?.outcome ? { outcome: remoteStop.outcome } : {}),
+        ...(remoteStop?.outcome === 'failure' && remoteStop.failure
+          ? { failure: remoteStop.failure }
+          : {}),
         ...(eventName === 'UserPromptSubmit' && payload.mainAgent?.state === 'working'
           ? { stateStartedAt: payload.mainAgent.stateStartedAt }
           : {}),

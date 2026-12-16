@@ -26,7 +26,12 @@ export type CodexNonUserOrigin = {
 
 const NON_USER_SOURCE_TAGS = new Set(['subagent', 'internal'])
 // Other thread_source values are client feature labels (e.g. Codex Desktop `automation`) on top-level threads.
-const NON_USER_THREAD_SOURCES = new Set(['subagent', 'guardian_review', 'memory_consolidation'])
+const NON_USER_THREAD_SOURCES = new Set([
+  'subagent',
+  'guardian_review',
+  'memory_consolidation',
+  'tui_side_chat'
+])
 
 /** Either structural source or thread_source can classify a thread; provider versions may omit either field. */
 export function readCodexNonUserOrigin(

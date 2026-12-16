@@ -10,6 +10,10 @@ import {
   markTerminalFollowOutput
 } from '@/lib/pane-manager/terminal-scroll/terminal-scroll-intent'
 import type { PaneManager } from '@/lib/pane-manager/pane-manager'
+import { useAppStore } from '@/store/index'
+import { makePaneKey } from '../../../../../../shared/workspace-layout/stable-pane-id'
+import { paneIsCoveredByNativeChat } from '../../chat/native-chat-covered-pane'
+import { completedCodexResultId, revealCodexResultTail } from './codex-result-viewport'
 import {
   captureScrollState,
   type ScrollState
@@ -21,6 +25,8 @@ type VisibleScrollSnapshot = {
 }
 
 type UseTerminalScrollVisibilityMemoryArgs = {
+  tabId: string
+  isActiveRef: React.RefObject<boolean>
   terminalManager: PaneManager | null
   managerRef: React.RefObject<PaneManager | null>
   isVisibleRef: React.RefObject<boolean>
@@ -31,7 +37,7 @@ type UseTerminalScrollVisibilityMemoryArgs = {
 type TerminalScrollVisibilityMemory = {
   captureViewportPositions: (useRememberedSnapshots: boolean) => Map<number, ScrollState>
   withSuppressedScrollTracking: (callback: () => void) => void
-  applyPendingFollowOutputRequests: () => boolean
+  applyPendingFollowOutputRequests: () => void
   scheduleFollowOutputIfNeeded: (paneId: number) => void
 }
 
@@ -50,6 +56,8 @@ function runWithSuppressedScrollTracking(
 }
 
 export function useTerminalScrollVisibilityMemory({
+  tabId,
+  isActiveRef,
   managerRef,
   terminalManager,
   isVisibleRef,
@@ -58,7 +66,7 @@ export function useTerminalScrollVisibilityMemory({
 }: UseTerminalScrollVisibilityMemoryArgs): TerminalScrollVisibilityMemory {
   const visibleScrollSnapshotsRef = useRef<Map<number, VisibleScrollSnapshot>>(new Map())
   const suppressScrollTrackingRef = useRef(false)
-  const pendingFollowOutputPaneIdsRef = useRef<Set<number>>(new Set())
+  const pendingFollowOutputRef = useRef<(() => void) | null>(null)
   const followOutputFrameIdsRef = useRef<number[]>([])
 
   const captureVisibleScrollSnapshot = useCallback(
@@ -106,41 +114,14 @@ export function useTerminalScrollVisibilityMemory({
     runWithSuppressedScrollTracking(suppressScrollTrackingRef, callback)
   }, [])
 
-  const applyPendingFollowOutputRequests = useCallback((): boolean => {
-    const pending = pendingFollowOutputPaneIdsRef.current
-    if (pending.size === 0) {
-      return false
-    }
+  const applyPendingFollowOutputRequests = useCallback((): void => {
     if (!isVisibleRef.current || !visibleResumeCompleteRef.current) {
-      return false
+      return
     }
-    const manager = managerRef.current
-    if (!manager) {
-      return false
-    }
-    let didScroll = false
-    for (const pane of manager.getPanes()) {
-      if (!pending.has(pane.id)) {
-        continue
-      }
-      const previous = visibleScrollSnapshotsRef.current.get(pane.id)
-      // Bound the reveal flush to observe new output without draining the hidden backlog on the interaction path.
-      flushTerminalOutput(pane.terminal, { maxChars: FOLLOW_OUTPUT_FLUSH_CHARS })
-      const currentEpoch = getTerminalOutputEpoch(pane.terminal)
-      const hasNewOutput = previous ? currentEpoch > previous.outputEpoch : currentEpoch > 0
-      if (hasNewOutput) {
-        if (getTerminalScrollIntentKind(pane.terminal) === 'followOutput') {
-          cancelDeferredScrollRestore(pane.terminal)
-          markTerminalFollowOutput(pane.terminal)
-          pane.terminal.scrollToBottom()
-          didScroll = true
-        }
-        rememberVisibleScrollSnapshot(pane.id, pane.terminal)
-      }
-      pending.delete(pane.id)
-    }
-    return didScroll
-  }, [isVisibleRef, managerRef, rememberVisibleScrollSnapshot, visibleResumeCompleteRef])
+    const pending = pendingFollowOutputRef.current
+    pendingFollowOutputRef.current = null
+    pending?.()
+  }, [isVisibleRef, visibleResumeCompleteRef])
 
   const cancelPendingFollowOutputFrames = useCallback((): void => {
     for (const frameId of followOutputFrameIdsRef.current) {
@@ -151,7 +132,43 @@ export function useTerminalScrollVisibilityMemory({
 
   const scheduleFollowOutputIfNeeded = useCallback(
     (paneId: number): void => {
-      pendingFollowOutputPaneIdsRef.current.add(paneId)
+      const manager = managerRef.current
+      const pane = manager?.getActivePane()
+      if (!pane || pane.id !== paneId) {
+        return
+      }
+      const key = makePaneKey(tabId, pane.leafId)
+      const getResult = (): string | null =>
+        completedCodexResultId(useAppStore.getState().agentStatusByPaneKey.get(key))
+      const result = getResult()
+      const stillFocused = (): boolean =>
+        isActiveRef.current &&
+        isVisibleRef.current &&
+        managerRef.current === manager &&
+        manager?.getActivePane()?.terminal === pane.terminal
+      if (result !== null && !paneIsCoveredByNativeChat(pane)) {
+        const stillCurrent = (): boolean =>
+          stillFocused() && !paneIsCoveredByNativeChat(pane) && getResult() === result
+        pendingFollowOutputRef.current = () => revealCodexResultTail(pane.terminal, stillCurrent)
+        applyPendingFollowOutputRequests()
+        return
+      }
+      pendingFollowOutputRef.current = () => {
+        if (!stillFocused()) {
+          return
+        }
+        const previous = visibleScrollSnapshotsRef.current.get(pane.id)
+        flushTerminalOutput(pane.terminal, { maxChars: FOLLOW_OUTPUT_FLUSH_CHARS })
+        const currentEpoch = getTerminalOutputEpoch(pane.terminal)
+        if (currentEpoch > (previous?.outputEpoch ?? 0)) {
+          if (getTerminalScrollIntentKind(pane.terminal) === 'followOutput') {
+            cancelDeferredScrollRestore(pane.terminal)
+            markTerminalFollowOutput(pane.terminal)
+            pane.terminal.scrollToBottom()
+          }
+          rememberVisibleScrollSnapshot(pane.id, pane.terminal)
+        }
+      }
       if (followOutputFrameIdsRef.current.length > 0) {
         return
       }
@@ -169,14 +186,21 @@ export function useTerminalScrollVisibilityMemory({
       })
       followOutputFrameIdsRef.current.push(firstFrameId)
     },
-    [applyPendingFollowOutputRequests]
+    [
+      tabId,
+      isActiveRef,
+      isVisibleRef,
+      managerRef,
+      applyPendingFollowOutputRequests,
+      rememberVisibleScrollSnapshot
+    ]
   )
 
   useEffect(
     () => () => {
       cancelPendingFollowOutputFrames()
       visibleScrollSnapshotsRef.current.clear()
-      pendingFollowOutputPaneIdsRef.current.clear()
+      pendingFollowOutputRef.current = null
     },
     [terminalManager, cancelPendingFollowOutputFrames]
   )
@@ -191,7 +215,6 @@ export function useTerminalScrollVisibilityMemory({
     for (const paneId of visibleScrollSnapshotsRef.current.keys()) {
       if (!livePaneIds.has(paneId)) {
         visibleScrollSnapshotsRef.current.delete(paneId)
-        pendingFollowOutputPaneIdsRef.current.delete(paneId)
       }
     }
   }, [terminalManager, managerRef, paneCount])

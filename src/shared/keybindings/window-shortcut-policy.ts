@@ -42,6 +42,7 @@ export type WindowShortcutAction =
   | { type: 'jumpToWorktreeIndex'; index: number }
   | { type: 'jumpToTabIndex'; index: number }
   | { type: 'worktreeHistoryNavigate'; direction: 'back' | 'forward' }
+  | { type: 'cycleWorkspacePage'; direction: 'back' | 'forward' }
   | { type: 'dictationKeyDown' }
 
 function platformPrimaryModifier(
@@ -160,6 +161,12 @@ export function resolveWindowShortcutAction(
   resolveOptions: WindowShortcutResolveOptions = {}
 ): WindowShortcutAction | null {
   const { floatingWorkspaceShortcutsActive, ...options } = resolveOptions
+  if (keybindingMatchesAction('tab.nextWorkspacePage', input, platform, keybindings, options)) {
+    return { type: 'cycleWorkspacePage', direction: 'forward' }
+  }
+  if (keybindingMatchesAction('tab.previousWorkspacePage', input, platform, keybindings, options)) {
+    return { type: 'cycleWorkspacePage', direction: 'back' }
+  }
   if (keybindingMatchesAction('worktree.history.back', input, platform, keybindings, options)) {
     return {
       type: 'worktreeHistoryNavigate',
@@ -309,6 +316,8 @@ export function getWindowShortcutActionId(action: WindowShortcutAction): Keybind
       return 'tab.previousRecent'
     case 'worktreeHistoryNavigate':
       return action.direction === 'back' ? 'worktree.history.back' : 'worktree.history.forward'
+    case 'cycleWorkspacePage':
+      return action.direction === 'back' ? 'tab.previousWorkspacePage' : 'tab.nextWorkspacePage'
     case 'dictationKeyDown':
       return 'voice.dictation'
     case 'jumpToWorktreeIndex':

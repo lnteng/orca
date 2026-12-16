@@ -19,6 +19,10 @@ type StaticKeybindingActionId = Exclude<
 
 // Literal keys keep extraction and coverage gates aware of every shortcut title.
 const STATIC_TITLE_COPY = {
+  'tab.nextWorkspacePage': () =>
+    translate('keybindings.title.nextWorkspacePage', 'Forward in page history (all workspaces)'),
+  'tab.previousWorkspacePage': () =>
+    translate('keybindings.title.previousWorkspacePage', 'Back in page history (all workspaces)'),
   'worktree.quickOpen': () => translate('keybindings.title.1d1d2ec47b', 'Go to file'),
   'app.settings': () => translate('keybindings.title.e316152321', 'Open settings'),
   'app.forceReload': () => translate('keybindings.title.8a1982d598', 'Force reload'),

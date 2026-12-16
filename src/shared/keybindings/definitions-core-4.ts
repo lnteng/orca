@@ -5,6 +5,24 @@ const WINDOWS_LINUX_TOGGLE_BINDINGS = ['Mod+Shift+F11', 'Mod+Shift+J']
 
 export const KEYBINDING_DEFINITION_CORE_4: readonly KeybindingDefinition[] = [
   {
+    id: 'tab.nextWorkspacePage',
+    title: 'Forward in page history (all workspaces)',
+    group: 'Tab Navigation',
+    scope: 'tabs',
+    searchKeywords: ['mouse', 'forward', 'next', 'workspace', 'page'],
+    defaultBindings: platformBindings(['Ctrl+Alt+PageDown']),
+    allowInTerminal: true
+  },
+  {
+    id: 'tab.previousWorkspacePage',
+    title: 'Back in page history (all workspaces)',
+    group: 'Tab Navigation',
+    scope: 'tabs',
+    searchKeywords: ['mouse', 'back', 'previous', 'workspace', 'page'],
+    defaultBindings: platformBindings(['Ctrl+Alt+PageUp']),
+    allowInTerminal: true
+  },
+  {
     id: 'terminal.focusPreviousPane',
     title: 'Focus previous pane',
     group: 'Terminal Panes',

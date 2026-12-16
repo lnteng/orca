@@ -88,6 +88,8 @@ export function useTerminalPaneGlobalEffects({
     applyPendingFollowOutputRequests,
     scheduleFollowOutputIfNeeded
   } = useTerminalScrollVisibilityMemory({
+    tabId,
+    isActiveRef,
     terminalManager,
     managerRef,
     isVisibleRef,

@@ -3,6 +3,11 @@ import {
   type RelayHookAdmissionOptions
 } from '../status/agent-hook-event-admission'
 import { admitRelayOpenCodeTui } from './agent-hook-request'
+import {
+  needsCodexHookPreparation,
+  prepareCodexHookBody
+} from '../../../shared/agent-hook-listener/providers/codex/codex-hook-body'
+import { readCodexThreadGoalStatus } from '../../../main/foreign-sqlite-readers/foreign-sqlite-reader-spawn'
 import { checkHookOwnerPresence } from '../../../shared/agent-hook-listener/presence/agent-hook-owner-presence'
 import type { HookRootEvidenceReader } from '../../../shared/agent-hook-listener/presence/hook-process-root-evidence'
 import { normalizeHookPayload } from '../../../shared/agent-hook-listener/normalization/normalize-hook-payload'
@@ -195,64 +200,69 @@ export function ingestRelayHookSpoolRecord(
   env: string,
   host: RelayHookSpoolHost
 ): Promise<void> | void {
-  if (!isAgentHookSource(record.source)) {
+  const source = record.source
+  if (!isAgentHookSource(source)) {
     return
   }
-  const body = buildSpoolHookBody(record)
-  const source = record.source
-  const apply = (antigravityReads?: PrefetchedAntigravityTranscriptReads) => {
-    if (host.isCurrent && !host.isCurrent()) {
-      throw new Error('Relay hook spool replay interrupted')
+  const admit = (body: unknown): Promise<void> | void => {
+    const apply = (antigravityReads?: PrefetchedAntigravityTranscriptReads) => {
+      if (host.isCurrent && !host.isCurrent()) {
+        throw new Error('Relay hook spool replay interrupted')
+      }
+      if (!isAgentHookSource(record.source)) {
+        return
+      }
+      const options: Parameters<typeof normalizeHookPayload>[4] = {
+        admitOpenCodeTui: (identity) => admitRelayOpenCodeTui(host, identity),
+        deferCompactOwnershipToClient: true,
+        isReplay: true
+      }
+      const event = withPrefetchedAntigravityTranscriptReads(antigravityReads, () =>
+        host.providerNormalization
+          ? host.providerNormalization.normalize(state, source, body, env, options)
+          : normalizeHookPayload(state, source, body, env, options)
+      )
+      if (event) {
+        host.apply(event, source, hookBodyEnv(body), hookBodyVersion(body), {
+          isReplay: true,
+          spooledAt: record.receivedAt,
+          onAccepted: host.onAccepted
+        })
+      } else if (source === 'dsh') {
+        host.onIgnoredDshHook?.(body, hookBodyEnv(body), hookBodyVersion(body))
+      }
     }
-    if (!isAgentHookSource(record.source)) {
-      return
-    }
-    const options: Parameters<typeof normalizeHookPayload>[4] = {
-      admitOpenCodeTui: (identity) => admitRelayOpenCodeTui(host, identity),
-      deferCompactOwnershipToClient: true,
-      isReplay: true
-    }
-    const event = withPrefetchedAntigravityTranscriptReads(antigravityReads, () =>
-      host.providerNormalization
-        ? host.providerNormalization.normalize(state, source, body, env, options)
-        : normalizeHookPayload(state, source, body, env, options)
-    )
-    if (event) {
-      host.apply(event, source, hookBodyEnv(body), hookBodyVersion(body), {
-        isReplay: true,
-        spooledAt: record.receivedAt,
-        onAccepted: host.onAccepted
-      })
-    } else if (source === 'dsh') {
-      host.onIgnoredDshHook?.(body, hookBodyEnv(body), hookBodyVersion(body))
-    }
-  }
-  const pending = host.checkAgentPresence
-    ? checkHookOwnerPresence(
-        state,
-        record.source,
-        body,
-        env,
-        host.checkAgentPresence,
-        relayHookRootAcquisition(
-          host.readHookRootEvidence,
+    const pending = host.checkAgentPresence
+      ? checkHookOwnerPresence(
           state,
-          (event) =>
-            host.apply(event, source, hookBodyEnv(body), hookBodyVersion(body), {
-              checkPresence: false
-            }),
-          host.answerBy
+          source,
+          body,
+          env,
+          host.checkAgentPresence,
+          relayHookRootAcquisition(
+            host.readHookRootEvidence,
+            state,
+            (event) =>
+              host.apply(event, source, hookBodyEnv(body), hookBodyVersion(body), {
+                checkPresence: false
+              }),
+            host.answerBy
+          )
         )
-      )
-    : undefined
-  if (record.source === 'antigravity') {
-    return Promise.resolve(pending)
-      .then(() =>
-        prefetchAntigravityHookTranscriptReadsWithin(state, body, { includeStopReply: true })
-      )
-      .then(apply)
+      : undefined
+    if (source === 'antigravity') {
+      return Promise.resolve(pending)
+        .then(() =>
+          prefetchAntigravityHookTranscriptReadsWithin(state, body, { includeStopReply: true })
+        )
+        .then(apply)
+    }
+    return pending ? pending.then(() => apply()) : apply()
   }
-  return pending ? pending.then(() => apply()) : apply()
+  const body = buildSpoolHookBody(record)
+  return needsCodexHookPreparation(source, body)
+    ? prepareCodexHookBody(source, body, readCodexThreadGoalStatus).then(admit)
+    : admit(body)
 }
 
 /** Replay the relay's spool in order; `hostOf` binds each record's host. */

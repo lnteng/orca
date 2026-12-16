@@ -66,14 +66,16 @@ export async function readCodexTranscriptPoll(
   }
 }
 
-/** Apply polled rollout records without replaying starting hooks; replay ended root turns as Stops skipped for internal subagents. Callers apply only while `original` is still the pane's row. */
-export function pollCodexTranscriptStatus(
+type CodexPollOutcome =
+  | { kind: 'result'; event: AgentHookEventPayload | undefined }
+  | { kind: 'stop'; stop: Record<string, unknown> }
+
+function evaluateCodexTranscriptPoll(
   state: HookListenerState,
   original: AgentHookEventPayload,
   body: unknown,
-  env: string,
   reads: CodexTranscriptPollReads
-): AgentHookEventPayload | undefined {
+): CodexPollOutcome {
   const roster = getOrCreateCodexSubagentRoster(state, original.paneKey)
   const transcript = state.codexSubagentTranscriptByPaneKey.get(original.paneKey)
   const applyIdentities = (): boolean =>
@@ -85,9 +87,12 @@ export function pollCodexTranscriptStatus(
       ? buildCodexChildDrivenStatusPayload(state, undefined, original.paneKey, {})
       : undefined
     if (payload) {
-      return { ...original, hookEventName: undefined, payload }
+      return { kind: 'result', event: { ...original, hookEventName: undefined, payload } }
     }
-    return hasPendingCodexSubagentIdentity(roster) ? original : undefined
+    return {
+      kind: 'result',
+      event: hasPendingCodexSubagentIdentity(roster) ? original : undefined
+    }
   }
   const reconciled =
     reads.transcript === transcript && reads.transcriptReads !== undefined
@@ -104,31 +109,76 @@ export function pollCodexTranscriptStatus(
     lead.state !== 'done' &&
     codexTranscriptTurnEnd(transcript, lead.turnId)
   ) {
-    const stop = {
-      ...envelope,
-      hook_event_name: undefined,
-      hookEventName: undefined,
-      payload: {
-        hook_event_name: 'Stop',
-        ...(lead.sessionId ? { session_id: lead.sessionId } : {}),
-        turn_id: lead.turnId,
-        transcript_path: transcript.parent.filePath
+    return {
+      kind: 'stop',
+      stop: {
+        ...envelope,
+        hook_event_name: undefined,
+        hookEventName: undefined,
+        payload: {
+          hook_event_name: 'Stop',
+          ...(lead.sessionId ? { session_id: lead.sessionId } : {}),
+          turn_id: lead.turnId,
+          transcript_path: transcript.parent.filePath
+        }
       }
     }
-    // The poll just read this rollout; its replayed Stop must not reopen it on the main thread.
-    return (
-      withPrefetchedRolloutReads(createPrefetchedRolloutReads(), () =>
-        normalizeHookPayload(state, 'codex', stop, env)
-      ) ?? undefined
-    )
   }
   if (!changed && !interrupted) {
-    return original
+    return { kind: 'result', event: original }
   }
   if (interrupted) {
     markCodexLeadTurnInterrupted(state, original.paneKey)
   }
   const payload = buildCodexChildDrivenStatusPayload(state, undefined, original.paneKey, {})
   // Why: only a replayed Stop may carry an event name; this row restates the last hook's.
-  return payload ? { ...original, hookEventName: undefined, payload } : undefined
+  return {
+    kind: 'result',
+    event: payload ? { ...original, hookEventName: undefined, payload } : undefined
+  }
+}
+
+/** Apply polled rollout records without replaying starting hooks; replay ended root turns as Stops skipped for internal subagents. Callers apply only while `original` is still the pane's row. */
+export function pollCodexTranscriptStatus(
+  state: HookListenerState,
+  original: AgentHookEventPayload,
+  body: unknown,
+  env: string,
+  reads: CodexTranscriptPollReads
+): AgentHookEventPayload | undefined {
+  const outcome = evaluateCodexTranscriptPoll(state, original, body, reads)
+  if (outcome.kind === 'result') {
+    return outcome.event
+  }
+  // The poll just read this rollout; its replayed Stop must not reopen it on the main thread.
+  return (
+    withPrefetchedRolloutReads(createPrefetchedRolloutReads(), () =>
+      normalizeHookPayload(state, 'codex', outcome.stop, env)
+    ) ?? undefined
+  )
+}
+
+/** Async twin of pollCodexTranscriptStatus that enriches synthesized root Stops with authoritative goal state. */
+export async function pollCodexTranscriptStatusWithGoal(
+  state: HookListenerState,
+  original: AgentHookEventPayload,
+  body: unknown,
+  env: string,
+  reads: CodexTranscriptPollReads,
+  prepareStop: (body: unknown) => Promise<unknown>
+): Promise<AgentHookEventPayload | undefined> {
+  const outcome = evaluateCodexTranscriptPoll(state, original, body, reads)
+  if (outcome.kind === 'result') {
+    return outcome.event
+  }
+  const prepared = await prepareStop(outcome.stop)
+  if (state.lastStatusByPaneKey.get(original.paneKey) !== original) {
+    return undefined
+  }
+  // The poll just read this rollout; its replayed Stop must not reopen it on the main thread.
+  return (
+    withPrefetchedRolloutReads(createPrefetchedRolloutReads(), () =>
+      normalizeHookPayload(state, 'codex', prepared, env)
+    ) ?? undefined
+  )
 }

@@ -231,7 +231,10 @@ export function dispatchTerminalNotification(
   // Main classifies needs-input vs finished from these, so they follow the state the attention decision used.
   const agentSnapshot =
     event.source === 'agent-task-complete'
-      ? agentTurnNotificationFields(agentStatus, turnState, explicitTitleAgentType)
+      ? {
+          ...agentTurnNotificationFields(agentStatus, turnState, explicitTitleAgentType),
+          ...(agentStatus?.mainAgent?.state ? { agentMainState: agentStatus.mainAgent.state } : {})
+        }
       : {}
   const notificationId =
     event.source === 'agent-task-complete'

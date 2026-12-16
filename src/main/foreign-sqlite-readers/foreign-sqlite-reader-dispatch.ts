@@ -11,10 +11,12 @@ import { readCodexStateThreadInfo } from './readers/codex-state-thread-info'
 import { readCodexThreadGoalStatus } from './readers/codex-thread-goal-status'
 import { readCodexStateDbBackfillInWorker } from './readers/codex-state-db-backfill'
 import { readCodexStateDbIndexedThreads } from '../codex/history/index/codex-state-db'
+import type { CodexGoalReadResult } from '../../shared/codex-thread-goal-status'
 
 /** Structured-clone requests may carry unknown kinds despite the static type. */
 export function handleForeignSqliteReaderRequest(
-  request: ForeignSqliteReaderRequest
+  request: ForeignSqliteReaderRequest,
+  readGoal?: (dbPath: string, sessionId: string) => CodexGoalReadResult
 ): ForeignSqliteReaderResponse | Promise<ForeignSqliteReaderResponse> {
   // Destructuring here preserves request narrowing through kind and exhaustiveness at never.
   const { id, kind } = request
@@ -41,6 +43,12 @@ export function handleForeignSqliteReaderRequest(
           id,
           ok: true,
           value: readCodexStateThreadInfo(request.dbPath, request.threadId)
+        }
+      case 'codexGoalStatus':
+        return {
+          id,
+          ok: true,
+          value: readGoal?.(request.dbPath, request.sessionId) ?? { status: 'error' }
         }
       case 'codexThreadGoalStatus':
         return {

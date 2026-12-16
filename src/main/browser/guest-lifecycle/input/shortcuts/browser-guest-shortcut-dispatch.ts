@@ -116,6 +116,11 @@ export function forwardGuestShortcutInput(
     }
     return false
   }
+  if (action?.type === 'cycleWorkspacePage') {
+    event.preventDefault()
+    resolveRenderer(browserTabId)?.send('ui:cycleWorkspacePage', action.direction)
+    return true
+  }
   if (action?.type === 'worktreeHistoryNavigate') {
     // Suppress guest history handling even if no renderer can be resolved.
     event.preventDefault()

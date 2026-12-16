@@ -98,6 +98,13 @@ export function parseCodexThreadGoalStatus(v: unknown): CodexThreadGoalStatusRea
   return null
 }
 
+type CodexGoalStatusRequest = {
+  id: number
+  kind: 'codexGoalStatus'
+  dbPath: string
+  sessionId: string
+}
+
 type CodexThreadGoalStatusRequest = {
   id: number
   kind: 'codexThreadGoalStatus'
@@ -149,6 +156,7 @@ export type ForeignSqliteReaderRequest =
   | OpenCodePromptFailureRequest
   | OpenCodeGoCredentialRequest
   | CodexStateThreadInfoRequest
+  | CodexGoalStatusRequest
   | CodexThreadGoalStatusRequest
   | CodexStateDbBackfillRequest
   | CodexStateDbIndexedThreadsRequest

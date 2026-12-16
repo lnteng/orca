@@ -95,11 +95,16 @@ function resolveTerminalWheelCellHeight(terminal: TerminalWheelTarget): number |
 
 export function shouldMultiplyTerminalMouseWheel(
   event: WheelEvent,
-  terminalElement: HTMLElement | null | undefined
+  terminalElement: HTMLElement | null | undefined,
+  mouseTrackingMode?: Terminal['modes']['mouseTrackingMode']
 ): boolean {
+  // With mouseEventsRequireAlt xterm drops .enable-mouse-events while wheel reports stay active, so trust mouseTrackingMode when provided.
+  const mouseReportingActive =
+    (mouseTrackingMode !== undefined && mouseTrackingMode !== 'none') ||
+    Boolean(terminalElement?.classList.contains(XTERM_MOUSE_REPORTING_CLASS))
   if (
     isReplayedWheelEvent(event) ||
-    !terminalElement?.classList.contains(XTERM_MOUSE_REPORTING_CLASS) ||
+    !mouseReportingActive ||
     event.deltaY === 0 ||
     event.shiftKey
   ) {
@@ -180,7 +185,7 @@ export function attachTerminalMouseWheelMultiplier(
   terminal.attachCustomWheelEventHandler((event) => {
     if (
       terminal.modes.mouseTrackingMode === 'none' ||
-      !shouldMultiplyTerminalMouseWheel(event, terminal.element)
+      !shouldMultiplyTerminalMouseWheel(event, terminal.element, terminal.modes.mouseTrackingMode)
     ) {
       return true
     }

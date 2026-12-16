@@ -1,16 +1,17 @@
 import type { ResolveRenderer } from '../browser-guest-renderer-target'
 import { isAgentInjectingInput } from '../../cdp/input/agent-input-injection'
+import { forwardWorkspacePageMouseButton } from '../../../window/main-window/workspace-page-mouse-button'
 
 /**
  * A press in a page is the desktop user's signal for two things the embedder never sees: the
- * page's split becomes active (#22144), and the mouse back/forward buttons step its history on
- * release, as in Chrome. Returns whether the event was a press this handled.
+ * page's split becomes active (#22144), and the side buttons step Orca workspace pages on release.
  */
 export function forwardGuestMousePress(
   guest: Electron.WebContents,
   browserTabId: string,
   resolveRenderer: ResolveRenderer,
-  mouse: Electron.MouseInputEvent
+  mouse: Electron.MouseInputEvent,
+  event?: Electron.Event
 ): boolean {
   if (mouse.type !== 'mouseDown' && mouse.type !== 'mouseUp') {
     return false
@@ -19,19 +20,18 @@ export function forwardGuestMousePress(
   if (isAgentInjectingInput(guest)) {
     return true
   }
+  if (
+    forwardWorkspacePageMouseButton(event ?? { preventDefault: () => {} }, mouse, () =>
+      resolveRenderer(browserTabId)
+    )
+  ) {
+    return true
+  }
   if (mouse.type === 'mouseDown') {
     resolveRenderer(browserTabId)?.send('ui:browserPagePointerDown', {
       browserPageId: browserTabId
     })
     return true
-  }
-  // Why a string: Electron reports side buttons as 'back'/'forward', which its typing omits.
-  const button: string | undefined = mouse.button
-  if (button === 'back' || button === 'forward') {
-    resolveRenderer(browserTabId)?.send('ui:browserHistoryNavigate', {
-      browserPageId: browserTabId,
-      direction: button
-    })
   }
   return true
 }

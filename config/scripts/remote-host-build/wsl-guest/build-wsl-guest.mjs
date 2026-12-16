@@ -46,8 +46,17 @@ function stampVersion(bundleFile, versionFile) {
   writeFileSync(join(outDir, versionFile), `${RELAY_VERSION}+${hash}`)
 }
 
+const foreignSqliteWorker = await bundle(
+  'src/main/foreign-sqlite-readers/foreign-sqlite-reader-entry.ts',
+  'foreign-sqlite-reader-entry.js',
+  { write: false, external: ['electron'] }
+)
 await bundle('src/wsl-guest/wsl-agent-hook-relay.ts', 'wsl-agent-hook-relay.js', {
-  alias: JSONC_PARSER_ESM_ALIAS
+  alias: JSONC_PARSER_ESM_ALIAS,
+  define: {
+    'process.env.NODE_ENV': '"production"',
+    __ORCA_FOREIGN_SQLITE_READER_SOURCE__: JSON.stringify(foreignSqliteWorker.outputFiles[0].text)
+  }
 })
 stampVersion('wsl-agent-hook-relay.js', '.version')
 console.log(`Built WSL hook relay → ${outDir}/wsl-agent-hook-relay.js`)

@@ -58,7 +58,7 @@ export abstract class CodexRuntimeHomeState {
 
   protected abstract getSelfContainedManagedHostAccount(): CodexManagedAccount | null
   protected abstract getManagedAccountHomesForSessionDiscovery(): string[]
-  protected abstract getManagedHostAccountHomesForSessionDiscovery(): string[]
+  abstract getManagedHostAccountHomesForSessionDiscovery(): string[]
   protected abstract prepareSelfContainedManagedHomeForLaunch(
     account: CodexManagedAccount,
     unavailableManagedHomePath?: string

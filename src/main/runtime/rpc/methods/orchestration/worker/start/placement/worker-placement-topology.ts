@@ -24,6 +24,7 @@ import { dispatchReportMailbox } from '../../../../../../orchestration/workers/r
 
 export type WorkerEffect = {
   kind: 'worktree' | 'terminal' | 'setup' | 'dispatch_input'
+  freshAgentSession?: true
   action?: string
   role?: string
   id?: string

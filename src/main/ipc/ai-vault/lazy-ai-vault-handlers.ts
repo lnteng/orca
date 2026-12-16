@@ -8,6 +8,7 @@ import { configureRemoteAiVaultSessionDelete } from '../../ai-vault/deletion/ai-
 import { registerLazyIpcHandleGroup } from '../lazy-ipc-handle-group'
 import { getRuntimeEnvironmentRegistryRoot } from '../runtime-environments/catalog/runtime-environment-registry-root'
 import type { AiVaultSessionResumePreparation } from '../../../shared/ai-vault/resume/ai-vault-resume-preparation'
+import type { WorkerHistoryFilter } from '../../runtime/orchestration/db/worker-terminal/personal-history-worker-sessions'
 
 export const AI_VAULT_IPC_CHANNELS = [
   'aiVault:listSessions',
@@ -26,6 +27,7 @@ export const AI_VAULT_IPC_CHANNELS = [
 ] as const
 
 export type LazyAiVaultHandlerOptions = {
+  getWorkerHistoryFilter?: () => WorkerHistoryFilter | undefined
   ensureStructuredSessionOwnership: () => Promise<void>
   getAdditionalCodexHomePaths?: () => readonly string[]
   getFolderWorkspacePathsById?: () => Readonly<Record<string, string>>
@@ -72,6 +74,7 @@ export function registerLazyAiVaultHandlers(options: LazyAiVaultHandlerOptions):
 
     registerAiVaultSearchHandlers(
       {
+        getWorkerHistoryFilter: options.getWorkerHistoryFilter,
         callRuntimeSearch: (environmentId, method, params) =>
           callRuntimeSessionSearch(
             getRuntimeEnvironmentRegistryRoot(),
@@ -85,6 +88,7 @@ export function registerLazyAiVaultHandlers(options: LazyAiVaultHandlerOptions):
     )
     registerAiVaultHandlers(
       {
+        getWorkerHistoryFilter: options.getWorkerHistoryFilter,
         getUserDataPath: () => app.getPath('userData'),
         removePath: (removal) => shell.trashItem(removal.path),
         broadcastScanProgress: (update) => {

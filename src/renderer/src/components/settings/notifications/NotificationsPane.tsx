@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { GlobalSettings } from '../../../../../shared/settings/global-settings-types'
 import { SettingsGroup } from '../section-layout/SettingsGroup'
 import { Button } from '../../ui/button'
-import { BellRing, Bot, CircleDot, EyeOff, MessageCircleQuestion, Siren } from 'lucide-react'
+import { BellRing, Bot, CircleDot, EyeOff, MessageCircleQuestion } from 'lucide-react'
 import { isMac } from '@/app-shell/chrome/app-window-chrome'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { useAppStore } from '@/store/index'
@@ -165,22 +165,6 @@ export function NotificationsPane({
           onToggle={() =>
             void updateNotificationSettings({
               agentNeedsInput: !notificationSettings.agentNeedsInput
-            })
-          }
-        />
-
-        <NotificationSettingToggle
-          icon={<Siren className="size-4" />}
-          label={t('auto.components.settings.NotificationsPane.6bc7bd7b6e', 'Terminal bell')}
-          description={t(
-            'auto.components.settings.NotificationsPane.b6fc369244',
-            'A background terminal emits a bell character.'
-          )}
-          checked={notificationSettings.terminalBell}
-          disabled={!notificationSettings.enabled}
-          onToggle={() =>
-            void updateNotificationSettings({
-              terminalBell: !notificationSettings.terminalBell
             })
           }
         />

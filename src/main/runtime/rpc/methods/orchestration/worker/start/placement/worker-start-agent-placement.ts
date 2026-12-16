@@ -131,6 +131,16 @@ export async function placeWorkerAgent(
   }
   const startupPrompt = await resolveWorkerPlacementStartupPrompt(args)
   const launched = await launchWorkerAgent(args, existing, startupPrompt)
+  const createdAgent = args.effects.find(
+    (effect) =>
+      effect.kind === 'terminal' &&
+      effect.role === 'agent' &&
+      effect.action === 'created' &&
+      effect.id === launched.terminalHandle
+  )
+  if (createdAgent) {
+    createdAgent.freshAgentSession = true
+  }
   // A reopen refused before spawning anything: the fresh agent gets the earlier work instead.
   return extraSpec ? { ...launched, extraSpec } : launched
 }

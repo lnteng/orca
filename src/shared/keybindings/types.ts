@@ -82,6 +82,8 @@ export type KeybindingActionId =
   | 'tab.previousAllTypes'
   | 'tab.previousRecent'
   | 'tab.nextTerminal'
+  | 'tab.nextWorkspacePage'
+  | 'tab.previousWorkspacePage'
   | 'tab.previousTerminal'
   | 'tab.selectByIndex'
   | 'tab.openQuickCommandsMenu'

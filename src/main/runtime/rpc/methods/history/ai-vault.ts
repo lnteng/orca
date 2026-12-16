@@ -26,12 +26,9 @@ import {
   prepareAntigravitySlotTerminalResume
 } from '../../../../ai-vault/deletion/host-session-delete'
 import { describeAiVaultScanError } from '../../../../../shared/ai-vault/scanning/ai-vault-scan-error-message'
-import {
-  assertLegacyAiVaultResumeAllowed,
-  finalizeUnprojectedSearchResponse,
-  projectStructuredAiVaultSessions,
-  searchWithStructuredOwners
-} from '../../../../ai-vault/structured-sessions/structured-session-ownership'
+import { assertLegacyAiVaultResumeAllowed } from '../../../../ai-vault/structured-sessions/structured-session-ownership'
+import { listPersonalSessions } from '../../../../ai-vault/structured-sessions/personal-session-list'
+import { searchWithStructuredOwners } from '../../../../ai-vault/structured-sessions/personal-session-search'
 import {
   ensurePersistedStructuredAgentSessionHostUnlessRefused,
   tryEnsureStructuredAgentSessionHostForResume
@@ -49,6 +46,8 @@ import {
   AiVaultSessionTitlesParams
 } from '../../../../../shared/rpc-contract/ai-vault/ai-vault-params'
 
+import { personalHistoryWorkerFilter } from '../../../orchestration/db/worker-terminal/personal-history-worker-sessions'
+
 export const AI_VAULT_METHODS = [
   defineMethod({
     name: 'aiVault.searchSessions',
@@ -61,17 +60,25 @@ export const AI_VAULT_METHODS = [
       const search = (chatNamed?: AiVaultSearchNamedSession[]) =>
         searchSessionService(params, transport, undefined, { redact: false, chatNamed })
       // Suppress unowned journal hits before transport redaction strips source.filePath.
-      return supportsStructuredAgentSessions(context)
-        ? searchWithStructuredOwners(search, {
-            query: params.titles === false ? undefined : params.query,
-            ensureHost: () =>
-              ensurePersistedStructuredAgentSessionHostUnlessRefused(() =>
-                context.runtime.ensureStructuredAgentSessionHost()
-              ),
-            transport,
-            opensChat: (agent) => clientOpensStructuredChatFromHistory(context, agent)
-          })
-        : finalizeUnprojectedSearchResponse(await search(), transport)
+      return searchWithStructuredOwners(search, {
+        query: params.titles === false ? undefined : params.query,
+        transport,
+        ensureHost: () =>
+          ensurePersistedStructuredAgentSessionHostUnlessRefused(() =>
+            context.runtime.ensureStructuredAgentSessionHost()
+          ),
+        nextPage: (cursor, chatNamed) =>
+          searchSessionService({ ...params, cursor }, transport, undefined, {
+            redact: false,
+            chatNamed
+          }),
+        getWorkerHistoryFilter: () => personalHistoryWorkerFilter(context.runtime),
+        ...(supportsStructuredAgentSessions(context)
+          ? {
+              opensChat: (agent) => clientOpensStructuredChatFromHistory(context, agent)
+            }
+          : {})
+      })
     }
   }),
   defineMethod({
@@ -123,7 +130,7 @@ export const AI_VAULT_METHODS = [
       )
       let result
       try {
-        result = await runtime.listAiVaultSessions(
+        result = await listPersonalSessions(
           {
             limit: params.unlimited ? undefined : params.limit,
             unlimited: params.unlimited,
@@ -132,7 +139,12 @@ export const AI_VAULT_METHODS = [
             scopeOnly: params.scopeOnly,
             includeAntigravityIdeSessions: params.includeAntigravityIdeSessions
           },
-          signal
+          (request) => runtime.listAiVaultSessions(request, signal),
+          (agent) =>
+            clientOpensStructuredChatFromHistory({ clientKind, clientCapabilities }, agent),
+          () => personalHistoryWorkerFilter(runtime),
+          // Others keep a row per conversation: old Show more counts rows; plugin resume guards match by id.
+          clientCapabilities?.includes(AI_VAULT_CHAT_ROWS_CLIENT_CAPABILITY) === true
         )
       } catch (error) {
         if (error instanceof Error) {
@@ -142,16 +154,8 @@ export const AI_VAULT_METHODS = [
         throw new Error(describeAiVaultScanError(String(error)))
       }
       // Web clients have no parent retagging, so stamp sessions with the runtime host they addressed.
-      const projected = projectStructuredAiVaultSessions(
-        result,
-        (agent) => clientOpensStructuredChatFromHistory({ clientKind, clientCapabilities }, agent),
-        // Others keep a row per conversation: old Show more counts rows; plugin resume guards match by id.
-        clientCapabilities?.includes(AI_VAULT_CHAT_ROWS_CLIENT_CAPABILITY) === true
-      )
       return conditionalAiVaultListResult(
-        params.executionHostId
-          ? restampAiVaultListResult(projected, params.executionHostId)
-          : projected,
+        params.executionHostId ? restampAiVaultListResult(result, params.executionHostId) : result,
         params.unlimited ? undefined : params.afterFingerprint,
         params.force
       )

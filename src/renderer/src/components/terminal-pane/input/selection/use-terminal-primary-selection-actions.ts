@@ -14,7 +14,13 @@ import type { TerminalPaneContextController } from '../../controller/use-termina
 import { isTerminalMiddleClickActivation } from '../../links/gestures/terminal-link-activation'
 import { isTerminalLinkAtMouseEvent } from '../../links/http/terminal-url-link-hit-testing'
 
-function terminalForcesSelectionForClick(event: React.MouseEvent): boolean {
+function terminalForcesSelectionForClick(
+  event: React.MouseEvent,
+  mouseEventsRequireAlt?: boolean
+): boolean {
+  if (mouseEventsRequireAlt) {
+    return !event.altKey
+  }
   return navigator.userAgent.includes('Mac') ? event.altKey : event.shiftKey
 }
 
@@ -85,7 +91,7 @@ export function useTerminalPrimarySelectionActions({
       armPrimarySelectionNativePasteSuppression()
       if (
         targetPane.terminal.modes.mouseTrackingMode !== 'none' &&
-        !terminalForcesSelectionForClick(event)
+        !terminalForcesSelectionForClick(event, targetPane.terminal.options.mouseEventsRequireAlt)
       ) {
         return
       }
@@ -151,7 +157,7 @@ export function useTerminalPrimarySelectionActions({
       armPrimarySelectionNativePasteSuppression()
       if (
         targetPane.terminal.modes.mouseTrackingMode === 'none' ||
-        terminalForcesSelectionForClick(event)
+        terminalForcesSelectionForClick(event, targetPane.terminal.options.mouseEventsRequireAlt)
       ) {
         event.stopPropagation()
       }

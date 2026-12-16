@@ -20,10 +20,11 @@ import { activeParseCacheTrace, traceUnscopedParseCacheError } from './session-p
 import {
   SESSION_PARSE_CACHE_REPAIR_SQL,
   SESSION_PARSE_CACHE_SCHEMA_SQL,
-  SESSION_PARSE_CACHE_SCHEMA_VERSION
+  SESSION_PARSE_CACHE_SCHEMA_VERSION as BASE_SESSION_PARSE_CACHE_SCHEMA_VERSION
 } from './session-parse-cache-schema'
 
-export { SESSION_PARSE_CACHE_SCHEMA_VERSION }
+// Bump past upstream schema version so cached Codex tui_side_chat rows are invalidated.
+export const SESSION_PARSE_CACHE_SCHEMA_VERSION = BASE_SESSION_PARSE_CACHE_SCHEMA_VERSION + 1
 
 // Rows hold transcript-derived preview text; keep the directory user-only.
 const PRIVATE_DIRECTORY_MODE = 0o700

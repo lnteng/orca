@@ -21,6 +21,8 @@ import { readBrowserMemoryPageDiscardProtection } from '../../browser-page-memor
 import { isBrowserClientPageGuest } from '../../../client-pages/lifecycle/browser-client-page-memory-registry'
 import { installBrowserNavigationStallWatchdog } from '../navigation/browser-navigation-stall-watchdog'
 import { attachGuestFileProtocolRequestGate } from '../../../sessions/requests/browser-session-request-gate'
+import { isAgentInjectingInput } from '../../../cdp/input/agent-input-injection'
+import { forwardWorkspacePageMouseButton } from '../../../../window/main-window/workspace-page-mouse-button'
 
 export abstract class BrowserManagerGuestPolicy extends BrowserManagerGuestCleanup {
   getFloatingWorkspaceShortcutsActive(): boolean {
@@ -267,6 +269,19 @@ export abstract class BrowserManagerGuestPolicy extends BrowserManagerGuestClean
       getKeybindings: () => this.settingsResolver?.().keybindings,
       getFloatingWorkspaceShortcutsActive: () => this.getFloatingWorkspaceShortcutsActive()
     })
+    const forwardDocMouseButton = (
+      event: Electron.Event,
+      mouse: Electron.MouseInputEvent
+    ): void => {
+      if (
+        (mouse.type === 'mouseDown' || mouse.type === 'mouseUp') &&
+        !isAgentInjectingInput(guest) &&
+        readDocPreviewGuestBoundPageId(guest)
+      ) {
+        forwardWorkspacePageMouseButton(event, mouse, () => (host.isDestroyed() ? null : host))
+      }
+    }
+    guest.on('before-mouse-event', forwardDocMouseButton)
     const handleDestroyed = (): void => {
       this.cleanupGuestPolicyAttachment(guest.id)
     }
@@ -277,6 +292,7 @@ export abstract class BrowserManagerGuestPolicy extends BrowserManagerGuestClean
       disposeDiscardProtection()
       disposeInput()
       try {
+        guest.off('before-mouse-event', forwardDocMouseButton)
         guest.off('destroyed', handleDestroyed)
         guest.off('will-prevent-unload', allowPageUnload)
       } catch {

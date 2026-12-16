@@ -33,7 +33,7 @@ export type WorkspaceTabPaletteActivationResult =
 export type WorkspaceTabPaletteActivationTarget = Pick<
   WorkspaceTabPaletteSearchResult,
   'contentType' | 'entityId' | 'groupId' | 'tabId' | 'worktreeId'
-> & { executionHostId?: ExecutionHostId }
+> & { executionHostId?: ExecutionHostId; leafId?: string }
 
 type WorkspaceTabPaletteActivationState = Pick<
   AppState,
@@ -138,7 +138,8 @@ export function activateWorkspaceTabPaletteResult(
 
   if (result.contentType === 'terminal') {
     // Why: the palette already took focus, so a tab-wide focus or host activation picks the first split pane.
-    const activeLeafId = state.terminalLayoutsByTabId[result.entityId]?.activeLeafId ?? null
+    const activeLeafId =
+      result.leafId ?? state.terminalLayoutsByTabId[result.entityId]?.activeLeafId ?? null
     if (isWebRuntimeSessionActive(runtimeEnvironmentId)) {
       void activateWebRuntimeSessionTab({
         worktreeId: result.worktreeId,

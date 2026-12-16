@@ -1,6 +1,7 @@
 import { TOGGLE_QUICK_COMMANDS_MENU_EVENT } from '@/lib/terminal/quick-commands/quick-commands-menu-events'
 import { TOGGLE_WORKSPACE_BOARD_EVENT } from '@/components/sidebar/workspace-board/surface/useWorkspaceBoardPanel'
 import { activateTabNumberShortcut } from '@/lib/keyboard/tab-number-shortcuts'
+import { registerWorkspacePageHistory } from '@/lib/workspace/tabs/cycle-workspace-page'
 import { emitCmdJRowIndexJump } from '@/lib/workspace/search/palette/cmd-j-row-index-jump'
 import { getVisibleWorktreeShortcutTargets } from '@/components/sidebar/worktree-list/listing/visible-worktrees'
 import { activateAndRevealWorkspace } from '@/lib/workspace/activation/worktree-activation'
@@ -103,6 +104,7 @@ export function navigateWorktreeHistoryFromShortcut(direction: 'back' | 'forward
 
 export function registerWorkspaceShortcutIpcBridge(unsubs: (() => void)[]): void {
   unsubs.push(registerUnmountedWorkspaceCycleShortcutListener())
+  unsubs.push(registerWorkspacePageHistory())
   unsubs.push(
     window.api.ui.onToggleQuickOpen(() => {
       toggleQuickOpenFromShortcut(useAppStore.getState())

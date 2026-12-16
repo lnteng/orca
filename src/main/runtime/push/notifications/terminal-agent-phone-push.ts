@@ -27,6 +27,7 @@ import {
 import { agentTurnNotificationFields } from '../../../../shared/notifications/agent-turn-notification-fields'
 import { reserveNotificationCooldown } from '../../../../shared/notifications/notification-burst-cooldown'
 import { isNotificationSourceEnabled } from '../../../../shared/notifications/notification-source-gate'
+import { getDefaultNotificationSettings } from '../../../../shared/notifications/notification-settings-defaults'
 import type {
   NotificationDispatchRequest,
   NotificationSettings
@@ -108,8 +109,8 @@ export class TerminalAgentPhonePush {
       hasHookRow: (paneKey) => deps.readHookRow(paneKey) !== null,
       hasPendingHookFinish: (paneKey) => this.turnNews.hasPending(paneKey),
       completionAlertsEnabled: () => {
-        const settings = deps.readNotificationSettings()
-        return !settings || isNotificationSourceEnabled(settings, 'agent-task-complete', undefined)
+        const settings = deps.readNotificationSettings() ?? getDefaultNotificationSettings()
+        return isNotificationSourceEnabled(settings, 'agent-task-complete', undefined)
       },
       deliverTitleFinish: (news, title) =>
         this.send(this.hooklessPaneNews('agent-task-complete', news, title)),
@@ -194,7 +195,8 @@ export class TerminalAgentPhonePush {
         row,
         turnState,
         liveTitle ? resolveExplicitTerminalTitleAgentType(liveTitle) : null
-      )
+      ),
+      ...(row?.mainAgent?.state ? { agentMainState: row.mainAgent.state } : {})
     }
   }
 
@@ -223,9 +225,9 @@ export class TerminalAgentPhonePush {
     // The gate, alert kind and wording follow the state the mutes used, as the window's request does.
     const request = this.buildRequest(news, turnState, liveTitle)
     const { agentState } = request
-    const settings = this.deps.readNotificationSettings()
+    const settings = this.deps.readNotificationSettings() ?? getDefaultNotificationSettings()
     // The window's own fan-out gates the phone on these same preferences.
-    const desktopAllowed = !settings || isNotificationSourceEnabled(settings, source, agentState)
+    const desktopAllowed = isNotificationSourceEnabled(settings, source, agentState, request)
     const now = this.deps.now()
     const burstKey = JSON.stringify([desktopAllowed, source, agentState, worktreeId])
     if (!reserveNotificationCooldown(this.recentDispatches, burstKey, now)) {

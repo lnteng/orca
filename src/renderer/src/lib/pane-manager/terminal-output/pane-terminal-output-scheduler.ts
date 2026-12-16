@@ -42,9 +42,10 @@ export function requestTerminalBacklogRecovery(terminal: ForegroundTerminalOutpu
 }
 
 export function waitForTerminalOutputParsed(
-  terminal: ForegroundTerminalOutputTarget
+  terminal: ForegroundTerminalOutputTarget,
+  options?: { maxChars?: number }
 ): Promise<void> {
-  flushTerminalOutput(terminal)
+  flushTerminalOutput(terminal, options)
   if (isTerminalWritePipelineCertifiedDead(terminal)) {
     // Why: a dead pipeline cannot settle; recovery owns it and serializers must not enqueue probe writes during a pending remount retry.
     return Promise.resolve()

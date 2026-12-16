@@ -20,7 +20,7 @@ import { HOOK_REQUEST_SLOWLORIS_MS } from '../../../shared/agent-hook-listener/l
 import { isMatchingAgentHookToken } from '../../../shared/agent-hook-listener/transport/agent-hook-token-check'
 import { isHookRequestTruncatedError } from '../../../shared/agent-hook-listener/transport/agent-hook-transport-interference'
 import { clearAllListenerCaches } from '../../../shared/agent-hook-listener/listener-state'
-import { trackEmptyPaneKeyHook } from './server-transport-rules'
+import { trackEmptyPaneKeyHook, prepareCodexHook } from './server-transport-rules'
 import { AgentHookServerClaudeStatusLineModel } from './server-claude-statusline-model'
 import { OPENCODE_STARTUP_PROMPT_CLAIM_PATH } from '../../../shared/agent-launch/startup/opencode-startup-prompt'
 import { CLAUDE_AGENT_VIEW_PATH } from '../../../shared/agent-hook-listener/providers/claude/view/claude-agent-view'
@@ -153,7 +153,8 @@ export abstract class AgentHookServerLifecycle extends AgentHookServerClaudeStat
           mergeAgentHookRequestHeaders(body, req.headers)
         )
         trackEmptyPaneKeyHook(hookBody, this.attributionDiagnostics)
-        const aliasedBody = this.normalizeHookBodyPaneKeyAlias(hookBody)
+        let aliasedBody = this.normalizeHookBodyPaneKeyAlias(hookBody)
+        aliasedBody = await prepareCodexHook(source, aliasedBody)
         if (await this.ingestTmuxHook(source, aliasedBody)) {
           res.writeHead(204)
           res.end()

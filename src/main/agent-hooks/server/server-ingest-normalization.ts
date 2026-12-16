@@ -26,6 +26,7 @@ import {
 import type { EnrichedAgentHookEventPayload, NormalizedLocalHook } from './server-types'
 import type { AgentHookServerTmuxStatus } from './server-tmux-status'
 import { AgentHookServerHookRowFiling } from './server-hook-row-filing'
+import { prepareCodexHookForServer } from './codex-hook-preparation'
 import { getClaudeObservedConfigDirs } from '../../claude-accounts/profiles/routing/claude-profile-installed-router'
 
 import {
@@ -251,35 +252,37 @@ export abstract class AgentHookServerIngestNormalization extends AgentHookServer
 
   // Spool records are durable replay evidence, not a live observation.
   protected ingestSpoolRecord(record: SpoolRecord, answerBy?: number): Promise<void> | void {
-    if (!isAgentHookSource(record.source)) {
+    const source = record.source
+    if (!isAgentHookSource(source)) {
       return
     }
-    const token = this.token
-    const statusHookGeneration = this.statusHookGeneration
-    const apply = (prefetched?: PrefetchedHookScope) => {
-      try {
-        if (
-          !this.statusHooksEnabled ||
-          this.token !== token ||
-          this.statusHookGeneration !== statusHookGeneration
-        ) {
-          throw new Error('Status hook spool replay interrupted')
+    const { token, statusHookGeneration } = this
+    const admit = (body: unknown): Promise<void> | void => {
+      const apply = (prefetched?: PrefetchedHookScope) => {
+        try {
+          if (
+            !this.statusHooksEnabled ||
+            this.token !== token ||
+            this.statusHookGeneration !== statusHookGeneration
+          ) {
+            throw new Error('Status hook spool replay interrupted')
+          }
+          ;(prefetched?.run ?? ((fn: () => void) => fn()))(() => this.applySpoolHook(record, body))
+        } finally {
+          prefetched?.release()
         }
-        const run = () => this.applySpoolHook(record, body)
-        ;(prefetched?.run ?? ((fn: () => void) => fn()))(run)
-      } finally {
-        prefetched?.release()
       }
+      const pending = this.checkHookOwner(source, body, answerBy)
+      if (source === 'codex' || source === 'antigravity') {
+        return Promise.resolve(pending)
+          .then(() => this.hookTranscriptPrefetch.prefetchSpool(this.state, source, body))
+          .then(apply)
+      }
+      return pending ? pending.then(() => apply()) : apply()
     }
-    const source = record.source
     const body = this.normalizeHookBodyPaneKeyAlias(buildSpoolHookBody(record))
-    const pending = this.checkHookOwner(source, body, answerBy)
-    if (source === 'codex' || source === 'antigravity') {
-      return Promise.resolve(pending)
-        .then(() => this.hookTranscriptPrefetch.prefetchSpool(this.state, source, body))
-        .then(apply)
-    }
-    return pending ? pending.then(() => apply()) : apply()
+    const prepared = prepareCodexHookForServer(source, body)
+    return prepared instanceof Promise ? prepared.then(admit) : admit(prepared)
   }
 
   private applySpoolHook(record: SpoolRecord, body: unknown): void {

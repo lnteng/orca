@@ -104,7 +104,7 @@ export function setupGuestMouseWheelZoomForwarding(args: {
   } = args
   const handler = (event: Electron.Event, mouse: Electron.MouseInputEvent): void => {
     // Why here: presses ride this per-guest listener and its cleanup rather than a second one.
-    if (forwardGuestMousePress(guest, browserTabId, resolveRenderer, mouse)) {
+    if (forwardGuestMousePress(guest, browserTabId, resolveRenderer, mouse, event)) {
       return
     }
     if (forwardGuestWheelZoom(event, guest, mouse, browserTabId, resolveRenderer)) {

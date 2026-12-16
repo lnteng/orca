@@ -31,10 +31,9 @@ import { clearSessionSearchInService } from '../../ai-vault/scan-service/session
 import { searchAllExecutionHosts, type SessionSearchHostLeg } from './ai-vault-search-all-hosts'
 import { getActiveRuntimeAiVaultHostInfosResult } from './ai-vault'
 import { AI_VAULT_ALL_HOST_TIMEOUT_MS } from './ai-vault-all-host-timeouts'
-import {
-  OPENS_EVERY_STRUCTURED_CHAT,
-  searchWithStructuredOwners
-} from '../../ai-vault/structured-sessions/structured-session-ownership'
+import { OPENS_EVERY_STRUCTURED_CHAT } from '../../ai-vault/structured-sessions/structured-session-ownership'
+import { searchWithStructuredOwners } from '../../ai-vault/structured-sessions/personal-session-search'
+import type { WorkerHistoryFilter } from '../../runtime/orchestration/db/worker-terminal/personal-history-worker-sessions'
 import { englishTranslate } from '../../../shared/i18n/english-translate'
 import { getRuntimeDesktopSurface } from '../../runtime/construction/runtime-desktop-surface'
 
@@ -45,6 +44,7 @@ export type RuntimeSessionSearchCall = (
 ) => Promise<unknown>
 
 export type AiVaultSearchHandlerOptions = {
+  getWorkerHistoryFilter?: () => WorkerHistoryFilter | undefined
   callRuntimeSearch?: RuntimeSessionSearchCall
   ensureStructuredSessionOwnership?: () => Promise<void>
 }
@@ -156,6 +156,9 @@ async function searchLocalSessions(request: AiVaultSearchRequest): Promise<AiVau
     (chatNamed) => searchSessionService(request, 'ipc', undefined, { chatNamed }),
     {
       query: request.titles === false ? undefined : request.query,
+      nextPage: (cursor, chatNamed) =>
+        searchSessionService({ ...request, cursor }, 'ipc', undefined, { chatNamed }),
+      getWorkerHistoryFilter: handlerOptions.getWorkerHistoryFilter,
       ensureHost: handlerOptions.ensureStructuredSessionOwnership,
       opensChat: OPENS_EVERY_STRUCTURED_CHAT
     }

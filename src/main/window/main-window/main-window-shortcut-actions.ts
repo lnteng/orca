@@ -69,5 +69,8 @@ export function sendResolvedWindowShortcutAction(
       return
     case 'worktreeHistoryNavigate':
       mainWindow.webContents.send('ui:worktreeHistoryNavigate', action.direction)
+      return
+    case 'cycleWorkspacePage':
+      mainWindow.webContents.send('ui:cycleWorkspacePage', action.direction)
   }
 }

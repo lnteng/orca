@@ -1,4 +1,4 @@
-import React, { useId } from 'react'
+import React, { useId, useLayoutEffect, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
@@ -34,8 +34,38 @@ import { useUsageRowWidths } from './composition/use-usage-row-widths'
 import { UsageUnitLabel, usageChipShowsPercentage } from './usage/usage-unit-label'
 import type { useStatusBarController } from './composition/use-status-bar-controller'
 import { isOwnerNotSetUpPlaceholder } from './usage/owner-usage-rate-limits'
+import { isPairedWebClientWindow } from '@/app-shell/chrome/desktop-window-chrome'
+import { LocalTokenUsageDisplay, LocalTokenUsageText } from './LocalTokenUsageStatusSegment'
+import { useLocalTokenUsage } from './use-local-token-usage'
 
 type StatusBarController = NonNullable<ReturnType<typeof useStatusBarController>>
+
+// Measures the full (non-compact) local token width so usage collapse reserves space without feedback loops.
+function useLocalTokenReserveWidth(active: boolean): [React.RefCallback<HTMLElement>, number] {
+  const [element, setElement] = useState<HTMLElement | null>(null)
+  const [reserveWidth, setReserveWidth] = useState(0)
+  useLayoutEffect(() => {
+    if (!active || !element) {
+      setReserveWidth(0)
+      return
+    }
+    const read = (): void => {
+      const width = element.getBoundingClientRect().width
+      const row = element.closest('[data-usage-area]')?.querySelector('[data-usage-row]')
+      const gap = row ? Number.parseFloat(getComputedStyle(row).columnGap) || 0 : 0
+      const next = width > 0 ? width + gap : 0
+      setReserveWidth((previous) => (Math.abs(previous - next) < 0.5 ? previous : next))
+    }
+    read()
+    if (typeof ResizeObserver !== 'function') {
+      return
+    }
+    const observer = new ResizeObserver(read)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [active, element])
+  return [setElement, reserveWidth]
+}
 
 /** The status bar's usage chips, their roster popover and the refresh button. */
 export function StatusBarUsageArea({
@@ -45,6 +75,8 @@ export function StatusBarUsageArea({
 }): React.JSX.Element {
   const t = useTranslate()
   const [usageAreaRef, usageWidths] = useUsageRowWidths()
+  const showLocalTokenUsage = !isPairedWebClientWindow()
+  const localTokenUsage = useLocalTokenUsage(showLocalTokenUsage)
   const {
     anyFetching,
     anyVisible,
@@ -81,11 +113,19 @@ export function StatusBarUsageArea({
       usageChipShowsPercentage(p, levelMode(2), t)
     ]
   }))
-  const usageLayout: UsageRowLayout = usageWidths
-    ? chooseUsageRowLayout(usageWidths, chipFacts)
+  const [localTokenMeasureRef, localTokenReservePx] = useLocalTokenReserveWidth(
+    showLocalTokenUsage && hasVisibleUsageMeters
+  )
+  const effectiveUsageWidths =
+    usageWidths && localTokenReservePx > 0
+      ? { ...usageWidths, available: Math.max(0, usageWidths.available - localTokenReservePx) }
+      : usageWidths
+  const usageLayout: UsageRowLayout = effectiveUsageWidths
+    ? chooseUsageRowLayout(effectiveUsageWidths, chipFacts)
     : { level: 0, collapsed: [] }
   const usageMode = levelMode(usageLayout.level)
   const usageCompact = USAGE_ROW_LEVELS[usageLayout.level]?.compact ?? false
+  const usageTightestOnly = USAGE_ROW_LEVELS[usageLayout.level]?.tightestOnly ?? false
   const shownProviders = rosterProviders.filter((p) => !usageLayout.collapsed.includes(p.provider))
   const hiddenProviders = rosterProviders.filter((p) => usageLayout.collapsed.includes(p.provider))
   const showUnitLabel = shownProviders.some((p) => usageChipShowsPercentage(p, usageMode, t))
@@ -288,6 +328,13 @@ export function StatusBarUsageArea({
             </TooltipContent>
           </Tooltip>
         )}
+        {showLocalTokenUsage ? (
+          <LocalTokenUsageDisplay
+            usage={localTokenUsage}
+            compact={usageTightestOnly}
+            onOpenStats={handleUsageDetails}
+          />
+        ) : null}
       </div>
       {hasVisibleUsageMeters ? (
         // Why: every chip in every form, never shown and never changed by the layout choice.
@@ -326,6 +373,14 @@ export function StatusBarUsageArea({
               display={usagePercentageDisplay}
             />
           </span>
+          {showLocalTokenUsage ? (
+            <span
+              ref={localTokenMeasureRef}
+              className="inline-flex shrink-0 items-center gap-2 rounded px-1 py-0.5"
+            >
+              <LocalTokenUsageText usage={localTokenUsage} compact={false} />
+            </span>
+          ) : null}
         </div>
       ) : null}
     </div>

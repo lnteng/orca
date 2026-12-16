@@ -115,6 +115,7 @@ export type NotificationDispatchRequest = {
   isActiveWorktree?: boolean
   agentType?: AgentType
   agentState?: AgentStatusState
+  agentMainState?: AgentStatusState
   agentPrompt?: string
   agentToolName?: string
   agentToolInput?: string

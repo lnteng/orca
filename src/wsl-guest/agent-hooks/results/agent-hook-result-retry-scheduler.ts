@@ -1,14 +1,15 @@
 import { ClaudeHelperKillPoller } from '../../../shared/agent-hook-listener/providers/claude/transcripts/claude-helper-kill-poller'
 import {
-  pollCodexTranscriptStatus,
-  readCodexTranscriptPoll,
-  type CodexTranscriptPollReads
-} from '../../../shared/agent-hook-listener/providers/codex/codex-transcript-poll'
+  armAssistantMessageRetryTimer,
+  isAssistantMessageRetryStale,
+  pollCodexTranscriptWithServerGoal,
+  prepareCodexHookForServer,
+  runCodexTranscriptPollRead,
+  runGrokResultDiscoveryRetry
+} from '../../../main/agent-hooks/server/codex-hook-preparation'
+import type { CodexTranscriptPollReads } from '../../../shared/agent-hook-listener/providers/codex/codex-transcript-poll'
 // Retry late transcript results against the same cached event; one owner cancels both timer families before cache teardown.
-import {
-  hasPendingAgentResultText,
-  preparePendingGrokResultDiscovery
-} from '../../../shared/agent-hook-listener/grok-result-discovery'
+import { hasPendingAgentResultText } from '../../../shared/agent-hook-listener/grok-result-discovery'
 import { normalizeHookPayload } from '../../../shared/agent-hook-listener/normalization/normalize-hook-payload'
 import type { AgentHookEventPayload } from '../../../shared/agent-hook-listener/listener-event'
 import type { HookListenerState } from '../../../shared/agent-hook-listener/listener-state'
@@ -170,26 +171,24 @@ export class AgentHookResultRetryScheduler {
       return
     }
     if (poll.source !== 'codex') {
-      this.applyTranscriptPoll(paneKey, poll, undefined)
+      const { source, body } = poll
+      const logOffset = source === 'muse' ? museLogOffset(this.host.state, paneKey) : undefined
+      const event = normalizeHookPayload(this.host.state, source, body, this.host.env)
+      if (!event) {
+        return
+      }
+      this.finishTranscriptPoll(paneKey, poll, event, logOffset)
       return
     }
     // Why: rollout reads stay off the event loop; the next tick waits for this one.
-    return readCodexTranscriptPoll(this.host.state, paneKey).then((reads) => {
-      // A hook that replaced the row mid-read owns the pane's poll now; its reads still apply.
-      const current = this.transcriptPollScheduler.peek(paneKey)
-      const owner = this.ownsTranscriptPoll(paneKey, poll)
-        ? poll
-        : current?.source === 'codex' && this.ownsTranscriptPoll(paneKey, current)
-          ? current
-          : undefined
-      try {
-        if (owner) {
-          this.applyTranscriptPoll(paneKey, owner, reads)
-        }
-      } finally {
-        reads.batch.release()
-      }
-    })
+    return runCodexTranscriptPollRead(
+      this.host.state,
+      paneKey,
+      poll,
+      () => this.transcriptPollScheduler.peek(paneKey),
+      (candidate) => this.ownsTranscriptPoll(paneKey, candidate),
+      (owner, reads) => this.applyCodexTranscriptPoll(paneKey, owner, reads)
+    )
   }
 
   // Keep the identity check at callback time: a newer event supersedes this
@@ -202,19 +201,35 @@ export class AgentHookResultRetryScheduler {
     )
   }
 
-  private applyTranscriptPoll(
+  private async applyCodexTranscriptPoll(
     paneKey: string,
     poll: TranscriptPoll,
-    codexReads: CodexTranscriptPollReads | undefined
-  ): void {
-    const { source, body, original, env, version } = poll
-    const logOffset = source === 'muse' ? museLogOffset(this.host.state, paneKey) : undefined
-    const event = codexReads
-      ? pollCodexTranscriptStatus(this.host.state, original, body, this.host.env, codexReads)
-      : normalizeHookPayload(this.host.state, source, body, this.host.env)
+    codexReads: CodexTranscriptPollReads
+  ): Promise<void> {
+    const event = await pollCodexTranscriptWithServerGoal(
+      this.host.state,
+      poll.original,
+      poll.body,
+      this.host.env,
+      codexReads
+    )
     if (!event) {
       return
     }
+    const current = this.host.state.lastStatusByPaneKey.get(poll.original.paneKey)
+    if (current !== poll.original && current !== event) {
+      return
+    }
+    this.finishTranscriptPoll(paneKey, poll, event, undefined)
+  }
+
+  private finishTranscriptPoll(
+    paneKey: string,
+    poll: TranscriptPoll,
+    event: AgentHookEventPayload,
+    logOffset: number | undefined
+  ): void {
+    const { source, body, original, env, version } = poll
     const update = transcriptPollUpdate(source, original, event)
     // Why: the next tick's identity check compares against the stored row, not the update it was copied from.
     const next = update ? this.host.applyEvent(update, source, env, version) : original
@@ -242,27 +257,27 @@ export class AgentHookResultRetryScheduler {
       return
     }
     this.clearAssistantMessageRetry(original.paneKey)
-    if (!discoveryReady) {
-      const discovery = preparePendingGrokResultDiscovery(source, body)
-      if (discovery) {
-        // Why: slug-group discovery can outlive the bounded flush timers, so its completion drives the first retry.
-        void discovery
-          .then(() => {
-            if (this.host.isListening()) {
-              this.applyAssistantMessageRetry(source, body, original, env, version, 1, true)
-            }
-          })
-          .catch((err) => {
-            process.stderr.write(
-              `[relay-hook-server] Grok result discovery failed: ${err instanceof Error ? err.message : String(err)}\n`
-            )
-          })
-        return
-      }
+    if (
+      !discoveryReady &&
+      runGrokResultDiscoveryRetry(
+        source,
+        body,
+        () => this.host.isListening(),
+        () => this.applyAssistantMessageRetry(source, body, original, env, version, 1, true),
+        (err) => {
+          process.stderr.write(
+            `[relay-hook-server] Grok result discovery failed: ${err instanceof Error ? err.message : String(err)}\n`
+          )
+        }
+      )
+    ) {
+      return
     }
-    const timer = setTimeout(() => {
-      try {
-        this.assistantMessageRetryTimers.delete(original.paneKey)
+    armAssistantMessageRetryTimer(
+      this.assistantMessageRetryTimers,
+      original.paneKey,
+      ASSISTANT_MESSAGE_RETRY_MS,
+      () =>
         this.applyAssistantMessageRetry(
           source,
           body,
@@ -271,20 +286,16 @@ export class AgentHookResultRetryScheduler {
           version,
           attempt + 1,
           discoveryReady
-        )
-      } catch (err) {
+        ),
+      (err) => {
         process.stderr.write(
           `[relay-hook-server] assistant message retry failed: ${err instanceof Error ? err.message : String(err)}\n`
         )
       }
-    }, ASSISTANT_MESSAGE_RETRY_MS)
-    this.assistantMessageRetryTimers.set(original.paneKey, timer)
-    if (typeof timer.unref === 'function') {
-      timer.unref()
-    }
+    )
   }
 
-  private applyAssistantMessageRetry(
+  private async applyAssistantMessageRetry(
     source: AgentHookSource,
     body: unknown,
     original: AgentHookEventPayload,
@@ -292,18 +303,13 @@ export class AgentHookResultRetryScheduler {
     version: string | undefined,
     nextAttempt: number,
     requireExactOriginal: boolean
-  ): void {
-    const current = this.host.state.lastStatusByPaneKey.get(original.paneKey)
-    if (
-      !current ||
-      (requireExactOriginal && current !== original) ||
-      current.payload.agentType !== original.payload.agentType ||
-      current.payload.prompt !== original.payload.prompt ||
-      current.payload.lastAssistantMessage
-    ) {
+  ): Promise<void> {
+    const prepared = await prepareCodexHookForServer(source, body)
+    const current = isAssistantMessageRetryStale(this.host.state, original, requireExactOriginal)
+    if (!current) {
       return
     }
-    const event = normalizeHookPayload(this.host.state, source, body, this.host.env)
+    const event = normalizeHookPayload(this.host.state, source, prepared, this.host.env)
     if (!event?.payload.lastAssistantMessage) {
       this.scheduleAssistantMessageRetry(
         source,

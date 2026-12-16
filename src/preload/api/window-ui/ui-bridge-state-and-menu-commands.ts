@@ -154,6 +154,15 @@ export const uiStateAndMenuCommandsApi = {
     const listener = (_event: Electron.IpcRendererEvent, index: number) => callback(index)
     return subscribeToIpc('ui:jumpToTabIndex', listener)
   },
+  onCycleWorkspacePage: (callback: (direction: 'back' | 'forward') => void): (() => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, direction: unknown) => {
+      if (direction === 'back' || direction === 'forward') {
+        callback(direction)
+      }
+    }
+    ipcRenderer.on('ui:cycleWorkspacePage', listener)
+    return () => ipcRenderer.removeListener('ui:cycleWorkspacePage', listener)
+  },
   onWorktreeHistoryNavigate: (callback: (direction: 'back' | 'forward') => void): (() => void) => {
     const listener = (_event: Electron.IpcRendererEvent, direction: 'back' | 'forward') =>
       callback(direction)

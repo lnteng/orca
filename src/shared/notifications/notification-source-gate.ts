@@ -1,5 +1,9 @@
 import { isAgentNeedsInputAlert } from './mobile-push-alert'
-import type { HostNotificationSettings, NotificationSettings } from './notification-settings-types'
+import type {
+  HostNotificationSettings,
+  NotificationDispatchRequest,
+  NotificationSettings
+} from './notification-settings-types'
 
 type SourceGateSettings = HostNotificationSettings
 
@@ -7,20 +11,27 @@ type SourceGateSettings = HostNotificationSettings
 export function isNotificationSourceEnabled(
   settings: SourceGateSettings,
   source: string,
-  agentState: string | undefined
+  agentState: string | undefined,
+  activity: Pick<NotificationDispatchRequest, 'agentTurnOutcome' | 'agentMainState'> = {}
 ): boolean {
   if (!settings.enabled) {
     return false
   }
-  if (source === 'terminal-bell') {
-    return settings.terminalBell
-  }
-  if (source !== 'agent-task-complete') {
+  if (source === 'test') {
     return true
   }
-  return isAgentNeedsInputAlert(source, agentState)
-    ? settings.agentNeedsInput
-    : settings.agentTaskComplete
+  if (source !== 'agent-task-complete') {
+    return false
+  }
+  if (isAgentNeedsInputAlert(source, agentState)) {
+    return settings.agentNeedsInput
+  }
+  return (
+    settings.agentTaskComplete &&
+    agentState === 'done' &&
+    (activity.agentMainState === undefined || activity.agentMainState === 'done') &&
+    (activity.agentTurnOutcome === undefined || activity.agentTurnOutcome === 'success')
+  )
 }
 
 export function alertsOnViewedPrompts(

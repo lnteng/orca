@@ -9,9 +9,11 @@ import type {
   AiVaultScanProgressUpdate
 } from '../../../shared/ai-vault/scanning/ai-vault-scan-progress'
 import type { AiVaultSessionPathRemover } from '../../ai-vault/deletion/session-delete'
-import { configureAiVaultSessionSources } from '../../ai-vault/discovery/ai-vault-scan-roots'
+import {
+  configureAiVaultSessionSources,
+  type AiVaultSessionSources
+} from '../../ai-vault/discovery/ai-vault-scan-roots'
 import { resetAiVaultSessionListCacheForTests } from '../../ai-vault/listing/cached-session-list'
-import type { AiVaultSessionSources } from '../../ai-vault/discovery/ai-vault-scan-roots'
 import { deleteAiVaultSession, registerAiVaultDeleteHandler } from './ai-vault-delete'
 import { listAiVaultSubagentSessions } from './ai-vault-subagent-list'
 import {
@@ -28,8 +30,7 @@ import {
   type AiVaultFirstUserPromptArgs,
   type AiVaultListArgs,
   type AiVaultListResult,
-  type AiVaultSubagentListArgs,
-  type AiVaultSubagentListResult
+  type AiVaultSubagentListArgs
 } from '../../../shared/ai-vault/contracts/ai-vault-types'
 import { handleAiVaultGetFirstUserPrompt } from '../../ai-vault/prompts/session-first-user-prompt-handler'
 import { registerAiVaultResumeHandler, type AiVaultResumeHandlerOptions } from './ai-vault-resume'
@@ -54,26 +55,23 @@ import {
   scanHostLegWithCache
 } from './ai-vault-host-leg-cache'
 import { requestedAiVaultSessionDepth } from '../../../shared/ai-vault/scanning/ai-vault-session-depth'
-import type {
-  AiVaultSessionTitlesArgs,
-  AiVaultSessionTitlesResult
-} from '../../../shared/ai-vault/contracts/ai-vault-session-title'
+import type { AiVaultSessionTitlesArgs } from '../../../shared/ai-vault/contracts/ai-vault-session-title'
 import {
   resolveAiVaultSessionTitlesByHost,
   type RuntimeAiVaultSessionTitleResolver
 } from './ai-vault-session-title-routing'
-import {
-  OPENS_EVERY_STRUCTURED_CHAT,
-  projectStructuredAiVaultSessions
-} from '../../ai-vault/structured-sessions/structured-session-ownership'
+import { OPENS_EVERY_STRUCTURED_CHAT } from '../../ai-vault/structured-sessions/structured-session-ownership'
+import { listPersonalSessions } from '../../ai-vault/structured-sessions/personal-session-list'
 import { allHostsRuntimeScanTimeoutMs } from './ai-vault-all-host-timeouts'
 import { registerAiVaultScanProgressBroadcast } from './ai-vault-scan-progress-broadcast'
 import { englishTranslate } from '../../../shared/i18n/english-translate'
 import { getRuntimeDesktopSurface } from '../../runtime/construction/runtime-desktop-surface'
+import type { WorkerHistoryFilter } from '../../runtime/orchestration/db/worker-terminal/personal-history-worker-sessions'
 
 type AiVaultHandlerOptions = AiVaultSessionSources &
   AiVaultResumeHandlerOptions & {
     getUserDataPath?: () => string
+    getWorkerHistoryFilter?: () => WorkerHistoryFilter | undefined
     removePath?: AiVaultSessionPathRemover
     broadcastScanProgress?: (update: AiVaultScanProgressUpdate) => void
     broadcastScanPartialSessions?: (update: AiVaultScanPartialSessionsUpdate) => void
@@ -92,13 +90,9 @@ let scanCoordinator = createAiVaultListScanCoordinator()
 let handlerOptions: AiVaultHandlerOptions = {}
 const listCancellations = createSenderScopedRequestCancellations()
 // Keep IPC and test deletion wired to this module's multi-host cache.
-const aiVaultDeleteDeps = {
-  invalidateMultiHostListCache: invalidateAiVaultHostLegCache
-}
+const aiVaultDeleteDeps = { invalidateMultiHostListCache: invalidateAiVaultHostLegCache }
 
-const resolveAiVaultSessionTitles = (
-  args: AiVaultSessionTitlesArgs
-): Promise<AiVaultSessionTitlesResult> =>
+const resolveAiVaultSessionTitles = (args: AiVaultSessionTitlesArgs) =>
   resolveAiVaultSessionTitlesByHost(args, handlerOptions.resolveRuntimeAiVaultSessionTitles)
 
 async function listAiVaultSessions(
@@ -263,8 +257,12 @@ export function registerAiVaultHandlers(
     const controller = listCancellations.begin(event, requestToken)
     try {
       await handlerOptions.ensureStructuredSessionOwnership?.()
-      const result = await listAiVaultSessions(args, { signal: controller?.signal })
-      return projectStructuredAiVaultSessions(result, OPENS_EVERY_STRUCTURED_CHAT)
+      return await listPersonalSessions(
+        args,
+        (request) => listAiVaultSessions(request, { signal: controller?.signal }),
+        OPENS_EVERY_STRUCTURED_CHAT,
+        handlerOptions.getWorkerHistoryFilter
+      )
     } catch (error) {
       // Expected cancellation is a result so Electron does not log rejected IPC as an error.
       if (!isAiVaultScanCancelledError(error)) {
@@ -275,10 +273,8 @@ export function registerAiVaultHandlers(
       listCancellations.finish(event, requestToken, controller)
     }
   })
-  ipc.handle(
-    'aiVault:resolveSessionTitles',
-    (_event, args: AiVaultSessionTitlesArgs): Promise<AiVaultSessionTitlesResult> =>
-      resolveAiVaultSessionTitles(args)
+  ipc.handle('aiVault:resolveSessionTitles', (_event, args: AiVaultSessionTitlesArgs) =>
+    resolveAiVaultSessionTitles(args)
   )
   ipc.handle(
     'aiVault:cancelListSessions',
@@ -289,10 +285,8 @@ export function registerAiVaultHandlers(
     }
   )
   registerAiVaultResumeHandler(options, ipc, invalidateAiVaultHostLegCache)
-  ipc.handle(
-    'aiVault:listSubagentSessions',
-    (_event, args?: AiVaultSubagentListArgs): Promise<AiVaultSubagentListResult> =>
-      listAiVaultSubagentSessions(args)
+  ipc.handle('aiVault:listSubagentSessions', (_event, args?: AiVaultSubagentListArgs) =>
+    listAiVaultSubagentSessions(args)
   )
   ipc.handle('aiVault:getFirstUserPrompt', (_event, args?: AiVaultFirstUserPromptArgs) =>
     handleAiVaultGetFirstUserPrompt(args)

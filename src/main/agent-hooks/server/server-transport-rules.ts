@@ -17,3 +17,4 @@ export function trackEmptyPaneKeyHook(
     track('agent_hook_unattributed', { reason: 'empty_pane_key' })
   }
 }
+export { prepareCodexHook } from '../../foreign-sqlite-readers/foreign-sqlite-reader-spawn'

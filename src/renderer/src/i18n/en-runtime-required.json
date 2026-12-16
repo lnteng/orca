@@ -4268,5 +4268,17 @@
       "autoMovedNoticeSkipped_one": "{{count}} project stayed on this computer because its folder is already a project on the WSL host. Remove the copy you don’t need. To keep this computer’s copy instead, first remove the project on the {{distro}} host, then use Move projects on that host in Settings.",
       "autoMovedNoticeSkipped_other": "{{count}} projects stayed on this computer because their folder is already a project on the WSL host. Remove the copy you don’t need. To keep this computer’s copy instead, first remove the project on the {{distro}} host, then use Move projects on that host in Settings."
     }
+  },
+  "localTokenUsage": {
+    "allTime": "All",
+    "description": "This computer’s enabled local log trackers only. Calendar days; 7d includes today. Cached tokens are not counted twice.",
+    "enable": "Click to enable usage tracking in Stats & Usage.",
+    "error": "Some logs could not be read. Previous totals may be outdated.",
+    "last7Days": "7d",
+    "loading": "Reading local usage…",
+    "refresh": "(logs refresh about every 5 minutes)",
+    "title": "Local tokens",
+    "today": "Today",
+    "unit": "Tokens"
   }
 }

@@ -1,4 +1,5 @@
 import { posix as pathPosix } from 'node:path'
+import { discoverLocalCodexSessionHomes } from './discover-local-codex-session-homes'
 import {
   parseWslUncPath,
   toLinuxPath,
@@ -35,14 +36,13 @@ import { CodexRuntimeHomeManagedHome } from './runtime-home-service-managed-home
 export abstract class CodexRuntimeHomeRouting extends CodexRuntimeHomeManagedHome {
   getHostCodexHomePathsForSessionDiscovery(): string[] {
     // Transcript polling must resolve the mirror path without creating it.
-    const homes = [resolveOrcaManagedCodexHomePath()]
-    if (this.isHostSystemDefaultRealHomeSelected() || this.getSelfContainedManagedHostAccount()) {
-      // Include real-home history even when nested Orca inherits a managed CODEX_HOME.
-      homes.push(getSystemCodexHomePath())
-    }
-    for (const perAccountHome of this.getManagedAccountHomesForSessionDiscovery()) {
-      homes.push(perAccountHome)
-    }
+    const systemHome = getSystemCodexHomePath()
+    const homes = [
+      resolveOrcaManagedCodexHomePath(),
+      systemHome,
+      ...this.getManagedAccountHomesForSessionDiscovery(),
+      ...discoverLocalCodexSessionHomes(systemHome)
+    ]
     return homes.filter((home, index) => homes.indexOf(home) === index)
   }
 

@@ -32,7 +32,6 @@ import { extractToolFields, isNewTurnEvent } from '../../provider-event-routing'
 import { readString } from '../../tool-input-preview'
 import { applyCodexSessionStart } from './codex-session-start'
 import {
-  codexHookEventState,
   codexMainAgentStatusForPayload,
   codexLeadOutcomeForEvent,
   getOrCreateCodexSubagentRoster,
@@ -41,6 +40,11 @@ import {
   resolveCodexPaneStatus,
   setCodexMainAgentTurnState
 } from './codex-state'
+import {
+  codexHookEventState,
+  resolveCodexStopGoalTurnState,
+  resolvePreparedCodexPermissionState
+} from './codex-hook-event-state'
 import {
   codexWaitBesideQuestion,
   pendingCodexAsyncQuestion,
@@ -215,7 +219,8 @@ export function normalizeCodexEvent(
     // New processes must not retain children whose Stop hooks were lost.
     retireCodexPaneTranscripts(state, paneKey)
   }
-  if (agentId && transcriptPath && eventName === 'PermissionRequest') {
+  const hasPreparedReviewer = 'orca_approval_reviewer' in hookPayload
+  if (agentId && transcriptPath && eventName === 'PermissionRequest' && !hasPreparedReviewer) {
     const transcriptState = getOrCreateCodexSubagentTranscriptState(state, paneKey)
     if (transcriptState.parent.filePath === transcriptPath) {
       reconcileCodexSubagentTranscript(
@@ -240,22 +245,20 @@ export function normalizeCodexEvent(
       transcript.rootTurn.interrupted = false
     }
   }
+  const ownedState =
+    eventName === 'PermissionRequest'
+      ? resolvePreparedCodexPermissionState(hookPayload, stateName, () =>
+          resolveCodexApprovalOwnedState(state, eventName, paneKey, transcriptPath, stateName)
+        )
+      : stateName
   if (agentId) {
-    // Why: reconcile the child rollout reviewer before classifying its approval, including after relay restart.
-    const childState = resolveCodexApprovalOwnedState(
-      state,
-      eventName,
-      paneKey,
-      transcriptPath,
-      stateName
-    )
     upsertCodexSubagent(
       getOrCreateCodexSubagentRoster(state, paneKey),
       agentId,
       {
         agentType: readString(hookPayload, 'agent_type'),
         model: readString(hookPayload, 'model'),
-        state: childState === 'waiting' ? 'waiting' : 'working',
+        state: ownedState === 'waiting' ? 'waiting' : 'working',
         fromHook: true
       },
       Date.now()
@@ -272,14 +275,6 @@ export function normalizeCodexEvent(
     // Clear the existing roster so missing child Stops cannot reseed stale children from the previous row (CLI0.144).
     getOrCreateCodexSubagentRoster(state, paneKey).clear()
   }
-  // Classify with reviewer evidence just read from this turn's rollout, never a prior event.
-  const ownedState = resolveCodexApprovalOwnedState(
-    state,
-    eventName,
-    paneKey,
-    transcriptPath,
-    stateName
-  )
   // An open async question needs the user even while Codex keeps working.
   const leadState =
     trackCodexAsyncQuestions(state, paneKey, eventName, hookPayload) && ownedState === 'working'
@@ -289,6 +284,8 @@ export function normalizeCodexEvent(
   const transcript = state.codexSubagentTranscriptByPaneKey.get(paneKey)
   const turnId = readString(hookPayload, 'turn_id')
   const sessionId = readString(hookPayload, 'session_id')
+  const goalTurnState = resolveCodexStopGoalTurnState(eventName, previousLead, turnId, hookPayload)
+  const goalState = leadState === 'waiting' ? leadState : (goalTurnState?.state ?? leadState)
   // Why: Codex fires no Stop for a failed turn, so a Stop for one is the rollout's end replayed.
   const turnEnd =
     eventName === 'Stop' && previousLead?.state !== 'done' && turnId !== undefined
@@ -296,16 +293,17 @@ export function normalizeCodexEvent(
       : undefined
   const failedTurn = turnEnd?.end === 'failed'
   const startsTurn = activityEventName === 'UserPromptSubmit'
+  const changedTurn =
+    (turnId && turnId !== previousLead?.turnId) ||
+    (sessionId && sessionId !== previousLead?.sessionId)
   const record = setCodexMainAgentTurnState(state, paneKey, {
-    state: leadState,
-    ...(startsTurn &&
-    ((turnId && turnId !== previousLead?.turnId) ||
-      (sessionId && sessionId !== previousLead?.sessionId))
-      ? { stateStartedAt: Date.now() }
-      : {}),
+    state: goalState,
+    ...(startsTurn && changedTurn ? { stateStartedAt: Date.now() } : {}),
     ...(failedTurn
       ? { outcome: 'failure' as const, ...(turnEnd.failure ? { failure: turnEnd.failure } : {}) }
-      : codexLeadOutcomeForEvent(eventName, previousLead, leadState)),
+      : goalTurnState?.outcome
+        ? { outcome: goalTurnState.outcome }
+        : codexLeadOutcomeForEvent(eventName, previousLead, goalState)),
     model:
       normalizeOptionalField(hookPayload['model'], AGENT_MODEL_MAX_LENGTH) ??
       (eventName === 'SessionStart' ? undefined : previousLead?.model),

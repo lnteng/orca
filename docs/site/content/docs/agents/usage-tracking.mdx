@@ -68,6 +68,14 @@ Rows without live numbers show a short status instead: **Loading usage…**, **n
 
 On the companion app, open the host **Accounts** screen for the same switcher/usage readout. When Codex has earned **rate-limit reset** credits, spend one from that screen (see [Mobile companion](/docs/mobile)).
 
+## Local token totals
+
+After the plan meters and their refresh button, the desktop status bar shows local tokens as `1d: 12.3k · 7d: 678.9M · all: 2.4B`. The totals cover today, the last seven calendar days including today, and all recorded history across local workspaces, independently of the Stats page filters. At 1,000 million tokens the unit switches to billions. Hover for exact counts or click to open **Settings → Stats & Usage**.
+
+Enable the local usage trackers for Claude, Codex, OpenCode, or Muse in Stats & Usage. Disabled trackers do not scan or contribute to the combined total. Codex scanning includes the system home, Orca-managed homes, `~/.codex-ark`, and an existing `CODEX_HOME` sessions directory. Existing deduplication prevents copied sessions from counting the same usage twice.
+
+Logs refresh about every five minutes. Missing logs cannot be reconstructed; read failures mark previously displayed totals as potentially outdated. Cached and reasoning subsets are not added again when they are already included in the provider's total. This is recorded token consumption, not an account quota percentage or a provider bill.
+
 ## Estimated cost (Stats)
 
 The Stats breakdown may show **estimated cost** for known model families, including Claude Opus 5.5, Fable 5.1, and Codex GPT-5.6 and GPT-6 Astra, Sol, and Luna. Orca uses a local price table, not a live bill from the provider. **• inferred pricing** marks an estimate where Orca inferred the model. A Codex cost marked **• excludes unpriced models** leaves those models out of the estimate; the Overview also flags a partial total. Prefer the provider console for authoritative spend.

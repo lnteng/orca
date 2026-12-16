@@ -20,6 +20,8 @@ import type { NativeSettingsProjection } from '../../core-desktop/native-setting
 import type { CreateMainWindowOptions } from './main-window-contracts'
 import type { MainWindowFocusLifecycle } from './main-window-focus-lifecycle'
 import { sendResolvedWindowShortcutAction } from './main-window-shortcut-actions'
+import { forwardWorkspacePageMouseButton } from './workspace-page-mouse-button'
+import { isAgentInjectingInput } from '../../browser/cdp/input/agent-input-injection'
 import { isMacAppPasteInput } from '../editing/mac-app-paste-input'
 import { sendAppMenuPasteRequest } from '../editing/app-menu-paste-request'
 import {
@@ -86,6 +88,15 @@ export function installMainWindowShortcutRouting(args: {
     })
     return true
   }
+
+  mainWindow.webContents.on('before-mouse-event', (event, mouse) => {
+    if (
+      (mouse.type === 'mouseDown' || mouse.type === 'mouseUp') &&
+      !isAgentInjectingInput(mainWindow.webContents)
+    ) {
+      forwardWorkspacePageMouseButton(event, mouse, () => mainWindow.webContents)
+    }
+  })
 
   mainWindow.webContents.on('before-input-event', (event, input) => {
     if (focus.isShortcutRecorderFocused()) {

@@ -1,4 +1,6 @@
 import { parentPort } from 'node:worker_threads'
+import SyncDatabase from '../sqlite/sync-database'
+import type { CodexGoalReadResult } from '../../shared/codex-thread-goal-status'
 import { handleOpenCodeSqliteRequest } from '../ai-vault/scanners/opencode/reader-transport/session-scanner-opencode-sqlite-dispatch'
 import type { OpenCodeSqliteWorkerRequest } from '../ai-vault/scanners/opencode/reader-transport/session-scanner-opencode-sqlite-worker-protocol'
 import {
@@ -48,6 +50,27 @@ function isOpenCodeRequest(request: ReaderRequest): request is OpenCodeSqliteWor
   return Object.hasOwn(OPENCODE_REQUEST_KINDS, request.kind)
 }
 
+function readGoal(dbPath: string, sessionId: string): CodexGoalReadResult {
+  const database = new SyncDatabase(dbPath, {
+    readonly: true,
+    fileMustExist: true,
+    timeout: 100
+  })
+  try {
+    const row: unknown = database
+      .prepare('SELECT status FROM thread_goals WHERE thread_id = ?')
+      .get(sessionId)
+    if (!row) {
+      return { status: 'missing' }
+    }
+    return typeof row === 'object' && 'status' in row && typeof row.status === 'string'
+      ? { status: 'ok', goalStatus: row.status }
+      : { status: 'error' }
+  } finally {
+    database.close()
+  }
+}
+
 function handle(
   request: ReaderRequest
 ): Promise<ForeignSqliteReaderResponse | OrcaJournalSqliteResponse> {
@@ -57,7 +80,7 @@ function handle(
   if (isOrcaJournalSqliteRequest(request)) {
     return Promise.resolve(handleOrcaJournalSqliteRequest(request))
   }
-  return Promise.resolve(handleForeignSqliteReaderRequest(request))
+  return Promise.resolve(handleForeignSqliteReaderRequest(request, readGoal))
 }
 
 port.on('message', (request: ReaderRequest) => {

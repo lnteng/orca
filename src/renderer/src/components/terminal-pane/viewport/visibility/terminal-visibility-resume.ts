@@ -7,6 +7,7 @@ import {
 } from '@/lib/pane-manager/terminal-output/pane-terminal-output-scheduler'
 import {
   enforceTerminalCurrentScrollIntent,
+  getTerminalScrollIntentKind,
   syncTerminalScrollIntentFromViewport
 } from '@/lib/pane-manager/terminal-scroll/terminal-scroll-intent'
 import {
@@ -225,6 +226,8 @@ function enforceTerminalViewportIntents(manager: PaneManager): void {
 function syncTerminalViewportIntents(manager: PaneManager): void {
   for (const pane of manager.getPanes()) {
     // Capture content-stable pinned viewport after native trimming but before resume/fit can disturb it.
-    syncTerminalScrollIntentFromViewport(pane.terminal)
+    if (getTerminalScrollIntentKind(pane.terminal) === 'pinnedViewport') {
+      syncTerminalScrollIntentFromViewport(pane.terminal)
+    }
   }
 }

@@ -1,5 +1,8 @@
+import { readJsonlFirstRecord } from './codex-rollout-jsonl-cursor'
+import { record } from './codex-rollout-jsonl-format'
 import type { AgentHookEventPayload } from '../../listener-event'
 import type { HookListenerState } from '../../listener-state'
+import { readFirstString } from '../../interactive-tool'
 import { readString } from '../../tool-input-preview'
 
 // Enough for any run of /side chats in one pane; the oldest ended long ago.
@@ -21,8 +24,20 @@ export function codexHookEventForEphemeralThread(
   eventName: unknown,
   hookPayload: Record<string, unknown>
 ): unknown {
+  const transcriptPath = readFirstString(hookPayload, ['transcript_path', 'transcriptPath'])
+  const metadata = transcriptPath ? record(readJsonlFirstRecord(transcriptPath)) : undefined
+  const payload = record(metadata?.payload)
+  const transcriptSource = record(payload?.source)
+  if (
+    metadata?.type === 'session_meta' &&
+    (record(transcriptSource?.subagent)?.other === 'guardian' ||
+      (payload?.thread_source ?? payload?.threadSource) === 'tui_side_chat')
+  ) {
+    return undefined
+  }
+
   const sessionId = readString(hookPayload, 'session_id')
-  if (!sessionId || readString(hookPayload, 'agent_id') || hookPayload.transcript_path !== null) {
+  if (!sessionId || readString(hookPayload, 'agent_id') || transcriptPath) {
     return eventName
   }
   const forks = state.codexEphemeralForkSessionsByPaneKey.get(paneKey) ?? []
@@ -37,10 +52,24 @@ export function codexHookEventForEphemeralThread(
     return undefined
   }
   const source = eventName === 'SessionStart' ? readString(hookPayload, 'source') : undefined
+  const row = state.lastStatusByPaneKey.get(paneKey)
+  const cwd = readString(hookPayload, 'cwd')
+  if (
+    (source === 'startup' || eventName === 'UserPromptSubmit') &&
+    row?.payload.state === 'working' &&
+    rowHoldsOtherCodexThread(row, sessionId) &&
+    cwd &&
+    row.providerSession?.cwd &&
+    cwd !== row.providerSession.cwd
+  ) {
+    return recordFork()
+  }
+  if (hookPayload.transcript_path !== null) {
+    return eventName
+  }
   if (source === 'fork') {
     return recordFork()
   }
-  const row = state.lastStatusByPaneKey.get(paneKey)
   // Codex's hidden threads start like a new conversation; only their prompt tells them apart.
   if (source === 'startup' && rowHoldsOtherCodexThread(row, sessionId)) {
     state.codexHeldEphemeralStartByPaneKey.set(paneKey, sessionId)

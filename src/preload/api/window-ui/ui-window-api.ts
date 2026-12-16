@@ -12,6 +12,7 @@ import type {
 } from '../../../shared/editor/markdown/rich-markdown-context-menu'
 
 export type UiWindowApi = {
+  onCycleWorkspacePage: (callback: (direction: 'back' | 'forward') => void) => () => void
   readClipboardText: (options?: ReadClipboardTextOptions) => Promise<string>
   /** One clipboard read for a whole paste: text, copied files, link HTML and image presence. */
   readClipboardPasteContent: (

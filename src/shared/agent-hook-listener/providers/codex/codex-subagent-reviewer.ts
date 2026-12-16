@@ -1,4 +1,5 @@
 import type { SkippedLineRecovery } from './codex-rollout-skipped-line-recovery'
+import type { CodexApprovalsReviewer } from '../../../agent-launch/permissions/codex-permission-policy'
 import { readJsonlCursor } from './codex-rollout-jsonl-cursor'
 import type { JsonRecord } from './codex-rollout-jsonl-format'
 import {
@@ -11,8 +12,7 @@ import type { CodexSubagentTranscriptState } from './codex-subagent-transcript'
 
 const REVIEWER_CURSOR_MAX_PATHS = 64
 
-/** Codex's `approvals_reviewer`: `user` is a human, `auto_review` is Codex's own review agent. */
-export type CodexApprovalsReviewer = 'user' | 'auto_review'
+export type { CodexApprovalsReviewer }
 
 function record(value: unknown): JsonRecord | undefined {
   return typeof value === 'object' && value !== null ? (value as JsonRecord) : undefined

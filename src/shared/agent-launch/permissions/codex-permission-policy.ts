@@ -1,5 +1,6 @@
 import type { AgentChatPermissionMode } from './agent-chat-permission-mode'
-import type { CodexApprovalsReviewer } from '../../agent-hook-listener/providers/codex/codex-subagent-reviewer'
+
+export type CodexApprovalsReviewer = 'user' | 'auto_review'
 
 export type CodexStructuredPermissionPolicy =
   | {

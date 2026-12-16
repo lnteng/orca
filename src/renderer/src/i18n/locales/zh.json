@@ -785,7 +785,9 @@
         "tab": {
           "newAgentNamed": "新建 {{agent}} 标签页",
           "newAgent": "新建智能体标签页(默认智能体)"
-        }
+        },
+        "nextWorkspacePage": "前进到访问过的页面（所有工作区）",
+        "previousWorkspacePage": "后退到上次访问的页面（所有工作区）"
       },
       "filters": {
         "all": "全部",
@@ -35474,5 +35476,17 @@
       "hostAsleep": "{{host}} 已休眠。唤醒后，这些转发将恢复正常：在其上打开终端即可唤醒。",
       "hostNeedsUpdate": "需要先在 {{machine}} 上更新 {{host}}，这些转发才能正常工作。"
     }
+  },
+  "localTokenUsage": {
+    "title": "本地 Token 用量",
+    "unit": "Tokens",
+    "today": "今日",
+    "last7Days": "7天",
+    "allTime": "全部",
+    "description": "仅统计本机已启用的日志来源。按本地自然日计算，近 7 天包含今天；缓存 Token 不重复累加。",
+    "error": "部分日志读取失败，当前保留的统计可能已过期。",
+    "refresh": "（日志约每 5 分钟更新）",
+    "loading": "正在读取本地用量…",
+    "enable": "点击进入“统计与用量”，启用用量统计。"
   }
 }

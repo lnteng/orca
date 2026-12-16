@@ -1,9 +1,11 @@
 import type { ParsedAgentStatusPayload } from '../../../../agent-status/contracts/agent-status-types'
+import { readClaudeBackgroundAgentTasks } from '../background-tasks/claude-background-task-inventory'
 import {
   markClaudeBackgroundAgentRunning,
   oweClaudeAgentTaskNotification,
   recordClaudeUnconfirmedAgentEnd
 } from '../background-tasks/claude-owed-task-notifications'
+import { trackClaudeTaskNotificationDelivery } from '../background-tasks/claude-task-notification-delivery'
 import {
   claudeRosterHasRestoredSnapshotSubagent,
   claudeRosterHasRuntimeWorkingSubagent,
@@ -17,7 +19,8 @@ import { claudeRowHasUnlistedLiveWork, resolveClaudePaneStatus } from './claude-
 import { readString } from '../../../tool-input-preview'
 import {
   clearClaudePendingWaitForAgent,
-  getOrCreateClaudeSubagentRoster
+  getOrCreateClaudeSubagentRoster,
+  updateClaudeRunningNonAgentTask
 } from './claude-roster-state'
 import { buildClaudeStatusPayload } from './claude-status-build'
 
@@ -37,6 +40,22 @@ export function normalizeClaudeSubagentLifecycleEvent(
   const currentSession =
     sessionOwner !== undefined && sessionOwner === readString(hookPayload, 'session_id')
   const compatibleSession = sessionOwner === undefined || currentSession
+  // SubagentStop reports the parent session's inventory, even though the event names a child.
+  if (eventName === 'SubagentStop' && currentSession) {
+    const inventory = readClaudeBackgroundAgentTasks(hookPayload)
+    if (inventory.present) {
+      updateClaudeRunningNonAgentTask(state, paneKey, inventory)
+      trackClaudeTaskNotificationDelivery(state, paneKey, eventName, hookPayload, inventory)
+    }
+    const sessionCrons = hookPayload['session_crons']
+    if (Array.isArray(sessionCrons)) {
+      if (sessionCrons.length > 0) {
+        state.claudeActiveSessionCronPaneKeys.add(paneKey)
+      } else {
+        state.claudeActiveSessionCronPaneKeys.delete(paneKey)
+      }
+    }
+  }
   const cachedLead = state.claudeLeadStateByPaneKey.get(paneKey)
   const ownsUnbackedWait =
     cachedLead?.state === 'waiting' &&

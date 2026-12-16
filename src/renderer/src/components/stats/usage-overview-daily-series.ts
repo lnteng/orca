@@ -1,6 +1,10 @@
 import type { ClaudeUsageDailyPoint } from '../../../../shared/agent-usage/analytics/claude-usage-types'
 import type { UsageOverviewDailyPoint, UsageOverviewInput } from './usage-overview-types'
 
+export type UsageDailyInput = {
+  [Provider in keyof UsageOverviewInput]: Pick<UsageOverviewInput[Provider], 'daily'>
+}
+
 export function getClaudeDailyTotal(entry: ClaudeUsageDailyPoint): number {
   return entry.inputTokens + entry.outputTokens + entry.cacheReadTokens + entry.cacheWriteTokens
 }
@@ -37,7 +41,7 @@ function emptyDailyTotals(day: string): Omit<UsageOverviewDailyPoint, 'intensity
   }
 }
 
-export function buildDailyOverview(input: UsageOverviewInput): UsageOverviewDailyPoint[] {
+export function buildDailyOverview(input: UsageDailyInput): UsageOverviewDailyPoint[] {
   const byDay = new Map<string, Omit<UsageOverviewDailyPoint, 'intensity'>>()
 
   for (const entry of input.claude.daily) {

@@ -17,14 +17,13 @@ import {
   resolveOrcaManagedCodexHomePath
 } from '../../configuration/homes/codex-home-paths'
 import { normalizeRuntimePathForComparison } from '../../../../shared/file-access/cross-platform-path'
+import { isOwnedCodexResumeHome } from '../../../codex-accounts/runtime-home/routing/discover-local-codex-session-homes'
 import type { CodexRuntimeHomeService } from '../../../codex-accounts/runtime-home-service'
 import type { GlobalSettings } from '../../../../shared/settings/global-settings-types'
 import { CODEX_RESUME_AUTH_UNAVAILABLE_MESSAGE } from '../../../ipc/pty/host-env/codex-home'
 import type { PrepareCodexSessionResume } from '../../../ipc/pty/host-env/types'
 import type { RateLimitService } from '../../../rate-limits/service/rate-limit-service'
-import { startCodexThreadLockProbe, WRITER_LOCKS } from '../shared-store/codex-thread-writer-locks'
-import { join } from 'node:path'
-import { mkdir, realpath } from 'node:fs/promises'
+import { probeWindowsCodexThreadWriter, resolveWriterLockDirs } from './codex-resume-writer-locks'
 import { CODEX_WINDOWS_RESTART_UNAVAILABLE } from '../../../ipc/pty/host-env/codex-resume'
 import { parseCodexRolloutThreadId } from '../rollouts/codex-rollout-thread-id'
 import { threadIdsOf } from '../bridges/codex-legacy-session-copy-writer-locks'
@@ -36,44 +35,18 @@ import {
   type CodexResumeBlockedSelectionInput
 } from './codex-resume-account-eligibility'
 
-async function resolveWriterLockDirs(homes: string[], create: boolean) {
-  const dirs = new Map<string, string>()
-  for (const home of new Set(homes)) {
-    const locks = join(home, WRITER_LOCKS)
-    if (create) {
-      await mkdir(locks, { recursive: true })
-    }
-    const physical = await realpath(locks)
-    dirs.set(normalizeRuntimePathForComparison(physical), physical)
-  }
-  return [...dirs.values()]
-}
-
-async function probeWindowsCodexThreadWriter(
-  dirs: string[],
-  threadIds: string[],
-  mode: 'check' | 'wait'
-) {
-  try {
-    return (
-      await startCodexThreadLockProbe(dirs, false, [], undefined, threadIds, {
-        windowsWriterProbe: mode
-      })
-    )?.answer
-  } catch {
-    return undefined
-  }
-}
-
 export function createCodexSessionResumeLaunchPreparation(deps: {
-  getRuntimeHome: () => Pick<
-    CodexRuntimeHomeService,
-    | 'getHostCodexHomePathsForSessionDiscovery'
-    | 'getRetainedHostCodexHookHomePaths'
-    | 'isHostSystemDefaultRealHomeSelected'
-    | 'prepareAccountHistoryForPinnedHome'
-    | 'resolveSelectedHostAccountCodexHomePathForResume'
-  > | null
+  getRuntimeHome: () =>
+    | (Pick<
+        CodexRuntimeHomeService,
+        | 'getHostCodexHomePathsForSessionDiscovery'
+        | 'getRetainedHostCodexHookHomePaths'
+        | 'isHostSystemDefaultRealHomeSelected'
+        | 'prepareAccountHistoryForPinnedHome'
+        | 'resolveSelectedHostAccountCodexHomePathForResume'
+      > &
+        Partial<Pick<CodexRuntimeHomeService, 'getManagedHostAccountHomesForSessionDiscovery'>>)
+    | null
   getSettings: () => GlobalSettings | undefined
   getRateLimits?: () => Pick<RateLimitService, 'cachedAccountUsage'> | null | undefined
   advanceBlockedSelection?: (input: CodexResumeBlockedSelectionInput) => Promise<boolean>
@@ -84,6 +57,17 @@ export function createCodexSessionResumeLaunchPreparation(deps: {
     home: string,
     systemHomePath: string = getSystemCodexHomePath()
   ): Promise<void> {
+    // Discovering a transcript does not give Orca ownership of its Codex configuration.
+    if (
+      !isOwnedCodexResumeHome(
+        home,
+        systemHomePath,
+        resolveOrcaManagedCodexHomePath(),
+        deps.getRuntimeHome()?.getManagedHostAccountHomesForSessionDiscovery?.()
+      )
+    ) {
+      return
+    }
     const isSystemHome =
       normalizeRuntimePathForComparison(home) === normalizeRuntimePathForComparison(systemHomePath)
     const isHooksEnabled = (): boolean =>
